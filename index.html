@@ -1,0 +1,1720 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ship It — A UX Lead Survival Story</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0e0e0f;
+    --bg2: #161618;
+    --bg3: #1e1e21;
+    --border: #2a2a2e;
+    --border2: #3a3a3f;
+    --coral: #e8856a;
+    --coral-dim: #c46a52;
+    --coral-glow: rgba(232, 133, 106, 0.12);
+    --text: #d4d4d8;
+    --text-dim: #71717a;
+    --text-bright: #f4f4f5;
+    --green: #4ade80;
+    --yellow: #fbbf24;
+    --red: #f87171;
+    --blue: #60a5fa;
+    --purple: #a78bfa;
+    --slack-purple: #4a154b;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 13px;
+    min-height: 100vh;
+    overflow: hidden;
+  }
+
+  /* ─── GLITCH EFFECT ─── */
+  @keyframes glitch {
+    0%   { transform: translate(0); filter: none; }
+    20%  { transform: translate(-3px, 1px); filter: hue-rotate(90deg); }
+    40%  { transform: translate(3px, -1px); filter: hue-rotate(-90deg) saturate(2); }
+    60%  { transform: translate(-2px, 2px); filter: brightness(1.5); }
+    80%  { transform: translate(2px, -2px); filter: hue-rotate(180deg); }
+    100% { transform: translate(0); filter: none; }
+  }
+  @keyframes scanline {
+    0%   { background-position: 0 0; }
+    100% { background-position: 0 100vh; }
+  }
+  @keyframes fadeIn { from { opacity:0; } to { opacity:1; } }
+  @keyframes slideUp { from { opacity:0; transform:translateY(16px); } to { opacity:1; transform:translateY(0); } }
+  @keyframes blink { 0%,100%{opacity:1;} 50%{opacity:0;} }
+  @keyframes pulse { 0%,100%{opacity:0.6;} 50%{opacity:1;} }
+  @keyframes stressPulse { 0%,100%{box-shadow:0 0 0 0 rgba(248,113,113,0.4);} 50%{box-shadow:0 0 0 6px rgba(248,113,113,0);} }
+
+  .glitching {
+    animation: glitch 0.15s steps(1) infinite;
+  }
+  .glitching::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(255,0,0,0.03) 2px, rgba(255,0,0,0.03) 4px);
+    pointer-events: none;
+    z-index: 9999;
+    animation: scanline 8s linear infinite;
+  }
+
+  /* ─── LAYOUT ─── */
+  #app {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    width: 100vw;
+    overflow: hidden;
+  }
+
+  /* ─── TOP BAR ─── */
+  #topbar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 0 16px;
+    height: 48px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg2);
+    flex-shrink: 0;
+    position: relative;
+  }
+  .tb-logo {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--coral);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .tb-logo span { color: var(--text-dim); font-weight: 400; }
+  .tb-divider { width: 1px; height: 24px; background: var(--border); }
+  .tb-time {
+    font-size: 12px;
+    color: var(--text-bright);
+    display: flex; align-items: center; gap: 6px;
+  }
+  .tb-time .hour-label {
+    color: var(--text-dim);
+    font-size: 11px;
+  }
+  .tb-stress-wrap {
+    display: flex; align-items: center; gap: 8px;
+    margin-left: auto;
+  }
+  .tb-stress-label { font-size: 10px; color: var(--text-dim); letter-spacing: 0.08em; text-transform: uppercase; }
+  .tb-stress-bar {
+    width: 120px; height: 6px;
+    background: var(--bg3);
+    border-radius: 3px;
+    border: 1px solid var(--border);
+    overflow: hidden;
+  }
+  .tb-stress-fill {
+    height: 100%;
+    border-radius: 3px;
+    transition: width 0.8s ease, background 0.4s;
+    background: var(--green);
+  }
+  .tb-stress-fill.warn  { background: var(--yellow); }
+  .tb-stress-fill.danger { background: var(--red); animation: stressPulse 1s infinite; }
+  .tb-stress-val { font-size: 11px; color: var(--text-dim); width: 28px; }
+  .tb-avatar {
+    width: 28px; height: 28px;
+    border-radius: 4px;
+    background: var(--coral-glow);
+    border: 1px solid var(--coral-dim);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 14px;
+  }
+
+  /* ─── MAIN BODY ─── */
+  #main {
+    display: flex;
+    flex: 1;
+    overflow: hidden;
+  }
+
+  /* ─── SIDEBAR ─── */
+  #sidebar {
+    width: 220px;
+    flex-shrink: 0;
+    border-right: 1px solid var(--border);
+    background: var(--bg2);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .sidebar-section {
+    border-bottom: 1px solid var(--border);
+    padding: 10px 12px;
+  }
+  .sidebar-section-label {
+    font-size: 9px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    margin-bottom: 10px;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .trust-row {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 6px;
+  }
+  .trust-name { font-size: 10px; color: var(--text-dim); }
+  .trust-bar-wrap { flex: 1; margin: 0 8px; height: 3px; background: var(--bg3); border-radius: 2px; }
+  .trust-bar-fill { height: 100%; border-radius: 2px; transition: width 0.6s ease; background: var(--coral); }
+  .trust-val { font-size: 10px; color: var(--text-dim); width: 22px; text-align: right; }
+
+  #decision-log {
+    flex: 1;
+    overflow-y: auto;
+    padding: 8px 12px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border2) transparent;
+  }
+  .log-label {
+    font-size: 9px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    margin-bottom: 8px;
+    position: sticky;
+    top: 0;
+    background: var(--bg2);
+    padding: 4px 0;
+  }
+  .log-entry {
+    font-size: 10px;
+    color: var(--text-dim);
+    margin-bottom: 6px;
+    padding: 5px 8px;
+    background: var(--bg3);
+    border-radius: 3px;
+    border-left: 2px solid var(--border2);
+    line-height: 1.5;
+    animation: fadeIn 0.3s ease;
+  }
+  .log-entry.honest { border-left-color: var(--green); }
+  .log-entry.political { border-left-color: var(--yellow); }
+  .log-entry.chaotic { border-left-color: var(--red); }
+  .log-entry .log-hour { color: var(--coral); font-size: 9px; }
+
+  /* ─── GAME AREA ─── */
+  #game-area {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding: 24px 32px;
+    gap: 20px;
+    background:
+      radial-gradient(ellipse at 80% 20%, rgba(232,133,106,0.04) 0%, transparent 60%),
+      var(--bg);
+  }
+
+  /* ─── SCENE ─── */
+  #scene-wrap {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    overflow: hidden;
+  }
+  #scene-counter {
+    font-size: 10px;
+    color: var(--coral);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    display: flex; align-items: center; gap: 8px;
+  }
+  #scene-counter::before {
+    content: '';
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--coral);
+    animation: pulse 2s infinite;
+    display: inline-block;
+  }
+
+  #scene-text {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 14px;
+    line-height: 1.75;
+    color: var(--text-bright);
+    max-width: 640px;
+    flex-shrink: 0;
+  }
+  #scene-text .word {
+    display: inline;
+    opacity: 0;
+    animation: fadeIn 0.04s ease forwards;
+  }
+
+  /* ─── FLAVOR / NOTIFICATION CARD ─── */
+  #flavor-wrap {
+    max-width: 420px;
+    flex-shrink: 0;
+  }
+  .flavor-card {
+    border-radius: 6px;
+    padding: 10px 14px;
+    font-size: 12px;
+    animation: slideUp 0.4s ease;
+    line-height: 1.6;
+  }
+  .flavor-card.slack {
+    background: linear-gradient(135deg, #1a0a1b, #2d1a2e);
+    border: 1px solid #4a154b88;
+    border-left: 3px solid #611f69;
+  }
+  .flavor-card.slack .flavor-header {
+    display: flex; align-items: center; gap: 6px; margin-bottom: 6px;
+  }
+  .flavor-card.slack .slack-app { 
+    font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase; 
+    color: #a57da8; font-weight: 600;
+  }
+  .flavor-card.slack .slack-sender { color: #d4b8d6; font-weight: 500; }
+  .flavor-card.slack .slack-time { color: var(--text-dim); font-size: 10px; margin-left: auto; }
+  .flavor-card.slack .slack-body { color: var(--text); }
+  .flavor-card.calendar {
+    background: linear-gradient(135deg, #0a0f1e, #101830);
+    border: 1px solid #1e3a6e88;
+    border-left: 3px solid var(--blue);
+  }
+  .flavor-card.calendar .flavor-header { 
+    font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase; 
+    color: var(--blue); margin-bottom: 6px; 
+  }
+  .flavor-card.sticky {
+    background: #2a2500;
+    border: 1px solid #4a4200;
+    border-left: 3px solid var(--yellow);
+    transform: rotate(-0.5deg);
+  }
+  .flavor-card.sticky .flavor-header {
+    font-size: 9px; color: var(--yellow); margin-bottom: 4px; letter-spacing: 0.1em; text-transform: uppercase;
+  }
+  .flavor-card.notif {
+    background: var(--bg3);
+    border: 1px solid var(--border2);
+    border-left: 3px solid var(--coral);
+  }
+  .flavor-card.notif .flavor-header {
+    font-size: 9px; color: var(--coral); margin-bottom: 4px; letter-spacing: 0.1em; text-transform: uppercase;
+  }
+
+  /* ─── CHOICES ─── */
+  #choices-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-width: 640px;
+  }
+  .choice-btn {
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 10px 16px;
+    text-align: left;
+    cursor: pointer;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 12px;
+    color: var(--text);
+    transition: all 0.15s ease;
+    display: flex; align-items: center; gap: 12px;
+    animation: slideUp 0.3s ease backwards;
+    position: relative;
+    overflow: hidden;
+  }
+  .choice-btn:nth-child(1) { animation-delay: 0.05s; }
+  .choice-btn:nth-child(2) { animation-delay: 0.1s; }
+  .choice-btn:nth-child(3) { animation-delay: 0.15s; }
+  .choice-btn:nth-child(4) { animation-delay: 0.2s; }
+  .choice-btn::before {
+    content: '';
+    position: absolute;
+    left: 0; top: 0; bottom: 0;
+    width: 0;
+    background: var(--coral-glow);
+    transition: width 0.2s ease;
+  }
+  .choice-btn:hover { border-color: var(--coral-dim); color: var(--text-bright); }
+  .choice-btn:hover::before { width: 100%; }
+  .choice-btn:active { transform: scale(0.99); }
+  .choice-btn .choice-key {
+    width: 20px; height: 20px;
+    border: 1px solid var(--border2);
+    border-radius: 3px;
+    font-size: 10px;
+    display: flex; align-items: center; justify-content: center;
+    color: var(--text-dim);
+    flex-shrink: 0;
+    transition: all 0.15s;
+  }
+  .choice-btn:hover .choice-key { border-color: var(--coral-dim); color: var(--coral); }
+  .choice-btn .choice-label { flex: 1; line-height: 1.4; }
+  .choice-btn .choice-hint {
+    font-size: 10px; color: var(--text-dim);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .choice-btn.selected {
+    border-color: var(--coral);
+    background: var(--coral-glow);
+    pointer-events: none;
+  }
+  .choice-btn:disabled { opacity: 0.5; pointer-events: none; }
+
+  /* ─── LOADING ─── */
+  #loading {
+    display: none;
+    align-items: center;
+    gap: 10px;
+    color: var(--text-dim);
+    font-size: 12px;
+    padding: 8px 0;
+  }
+  #loading.active { display: flex; }
+  .loading-dots span {
+    animation: blink 1.2s infinite;
+    display: inline-block;
+  }
+  .loading-dots span:nth-child(2) { animation-delay: 0.2s; }
+  .loading-dots span:nth-child(3) { animation-delay: 0.4s; }
+
+  /* ─── START SCREEN ─── */
+  #start-screen {
+    position: fixed; inset: 0;
+    background: var(--bg);
+    display: flex; align-items: center; justify-content: center;
+    z-index: 100;
+    flex-direction: column;
+  }
+  .start-inner {
+    max-width: 520px;
+    width: 90%;
+    text-align: center;
+  }
+  .start-eyebrow {
+    font-size: 10px;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--coral);
+    margin-bottom: 16px;
+    animation: fadeIn 0.6s ease;
+  }
+  .start-title {
+    font-size: 52px;
+    font-weight: 600;
+    color: var(--text-bright);
+    margin-bottom: 6px;
+    animation: fadeIn 0.6s 0.1s ease backwards;
+    letter-spacing: -0.02em;
+    line-height: 1;
+  }
+  .start-title .ship { color: var(--coral); }
+  .start-subtitle {
+    font-size: 12px;
+    color: var(--text-dim);
+    margin-bottom: 8px;
+    animation: fadeIn 0.6s 0.2s ease backwards;
+    font-style: italic;
+  }
+  .start-tagline {
+    font-size: 11px;
+    color: var(--text-dim);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    padding: 6px 12px;
+    display: inline-block;
+    margin-bottom: 32px;
+    animation: fadeIn 0.6s 0.3s ease backwards;
+  }
+  .start-tagline em { color: var(--yellow); font-style: normal; }
+  .start-meta {
+    display: flex; gap: 16px; justify-content: center; flex-wrap: wrap;
+    margin-bottom: 32px;
+    animation: fadeIn 0.6s 0.35s ease backwards;
+  }
+  .start-meta-item {
+    font-size: 10px;
+    color: var(--text-dim);
+    display: flex; align-items: center; gap: 5px;
+  }
+  .start-meta-item::before {
+    content: '▸';
+    color: var(--coral);
+  }
+  .start-btn {
+    background: var(--coral);
+    color: #0e0e0f;
+    border: none;
+    border-radius: 4px;
+    padding: 12px 32px;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    letter-spacing: 0.05em;
+    transition: all 0.2s;
+    animation: fadeIn 0.6s 0.4s ease backwards;
+  }
+  .start-btn:hover { background: #f09070; transform: translateY(-1px); box-shadow: 0 8px 24px rgba(232,133,106,0.3); }
+  .start-legal {
+    margin-top: 20px;
+    font-size: 10px;
+    color: var(--text-dim);
+    animation: fadeIn 0.6s 0.5s ease backwards;
+    opacity: 0.6;
+  }
+  /* grid decoration */
+  .start-grid {
+    position: fixed; inset: 0;
+    background-image:
+      linear-gradient(rgba(232,133,106,0.04) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(232,133,106,0.04) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+  }
+  .start-glow {
+    position: fixed;
+    width: 400px; height: 400px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(232,133,106,0.08) 0%, transparent 70%);
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+  }
+
+  /* ─── ENDING SCREEN ─── */
+  #ending-screen {
+    display: none;
+    position: fixed; inset: 0;
+    background: var(--bg);
+    z-index: 100;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 40px;
+  }
+  #ending-screen.show { display: flex; }
+  .ending-emoji { font-size: 64px; margin-bottom: 16px; animation: fadeIn 0.6s ease; }
+  .ending-title { font-size: 28px; font-weight: 600; color: var(--text-bright); margin-bottom: 8px; animation: fadeIn 0.6s 0.1s ease backwards; }
+  .ending-sub { font-size: 13px; color: var(--text-dim); margin-bottom: 24px; animation: fadeIn 0.6s 0.2s ease backwards; max-width: 480px; line-height: 1.6; }
+  .ending-stats {
+    display: flex; gap: 24px; margin-bottom: 32px;
+    animation: fadeIn 0.6s 0.3s ease backwards;
+    flex-wrap: wrap; justify-content: center;
+  }
+  .ending-stat {
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 10px 16px;
+    text-align: center;
+  }
+  .ending-stat-val { font-size: 20px; font-weight: 600; color: var(--coral); }
+  .ending-stat-label { font-size: 10px; color: var(--text-dim); margin-top: 2px; }
+  .restart-btn {
+    background: transparent;
+    border: 1px solid var(--coral);
+    color: var(--coral);
+    border-radius: 4px;
+    padding: 10px 24px;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 12px;
+    cursor: pointer;
+    transition: all 0.2s;
+    animation: fadeIn 0.6s 0.4s ease backwards;
+  }
+  .restart-btn:hover { background: var(--coral-glow); }
+
+  .ending-rarity {
+    font-size: 9px;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    padding: 3px 10px;
+    border-radius: 2px;
+    margin-bottom: 12px;
+    display: inline-block;
+    animation: fadeIn 0.6s 0.05s ease backwards;
+  }
+  .rarity-common   { background: #1e1e21; color: #71717a; border: 1px solid #3a3a3f; }
+  .rarity-uncommon { background: #0f2d1a; color: #4ade80; border: 1px solid #166534; }
+  .rarity-rare     { background: #1a1040; color: #a78bfa; border: 1px solid #4c1d95; }
+  .rarity-epic     { background: #2d1200; color: #fb923c; border: 1px solid #7c2d12; }
+  .rarity-legendary{ background: #1a1200; color: #fbbf24; border: 1px solid #78350f; animation: legendaryPulse 2s infinite; }
+  @keyframes legendaryPulse {
+    0%,100% { box-shadow: 0 0 0 0 rgba(251,191,36,0.3); }
+    50%      { box-shadow: 0 0 12px 2px rgba(251,191,36,0.15); }
+  }
+
+  /* ending accent line under title */
+  .ending-accent-line {
+    width: 48px; height: 2px;
+    margin: 0 auto 16px;
+    border-radius: 1px;
+    animation: fadeIn 0.6s 0.15s ease backwards;
+  }
+
+  /* ending screen themed backgrounds */
+  #ending-screen.theme-green  { background: radial-gradient(ellipse at 50% 40%, #0a1f10 0%, var(--bg) 65%); }
+  #ending-screen.theme-red    { background: radial-gradient(ellipse at 50% 40%, #1f0a0a 0%, var(--bg) 65%); }
+  #ending-screen.theme-purple { background: radial-gradient(ellipse at 50% 40%, #120a1f 0%, var(--bg) 65%); }
+  #ending-screen.theme-orange { background: radial-gradient(ellipse at 50% 40%, #1f1200 0%, var(--bg) 65%); }
+  #ending-screen.theme-gold   { background: radial-gradient(ellipse at 50% 40%, #1a1200 0%, var(--bg) 65%); }
+  #ending-screen.theme-blue   { background: radial-gradient(ellipse at 50% 40%, #061525 0%, var(--bg) 65%); }
+  #ending-screen.theme-default{ background: var(--bg); }
+
+  .ending-condition {
+    font-size: 10px;
+    color: var(--text-dim);
+    margin-top: -12px;
+    margin-bottom: 20px;
+    font-style: italic;
+    animation: fadeIn 0.6s 0.25s ease backwards;
+  }
+
+  /* ─── TWIST SYSTEM ─── */
+
+  /* Full-screen twist interrupt overlay */
+  #twist-overlay {
+    position: fixed; inset: 0;
+    z-index: 500;
+    display: flex; align-items: center; justify-content: center;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.2s;
+  }
+  #twist-overlay.active { opacity: 1; pointer-events: all; }
+
+  /* Dark vignette backdrop */
+  #twist-overlay::before {
+    content: '';
+    position: absolute; inset: 0;
+    background: rgba(14,14,15,0.82);
+    backdrop-filter: blur(2px);
+  }
+
+  .twist-card {
+    position: relative;
+    z-index: 1;
+    max-width: 440px;
+    width: 90%;
+    border-radius: 8px;
+    padding: 24px 28px;
+    font-family: 'IBM Plex Mono', monospace;
+    transform: scale(0.88) translateY(20px);
+    transition: transform 0.35s cubic-bezier(0.34,1.56,0.64,1), opacity 0.25s;
+    opacity: 0;
+  }
+  #twist-overlay.active .twist-card {
+    transform: scale(1) translateY(0);
+    opacity: 1;
+    transition-delay: 0.05s;
+  }
+
+  /* Theme variants */
+  .twist-card.bad {
+    background: linear-gradient(145deg, #1f0808, #150505);
+    border: 1px solid #7f1d1d;
+    box-shadow: 0 0 48px rgba(248,113,113,0.18), 0 0 0 1px rgba(248,113,113,0.08);
+  }
+  .twist-card.good {
+    background: linear-gradient(145deg, #071a0e, #050f08);
+    border: 1px solid #14532d;
+    box-shadow: 0 0 48px rgba(74,222,128,0.18), 0 0 0 1px rgba(74,222,128,0.08);
+  }
+  .twist-card.mixed {
+    background: linear-gradient(145deg, #1a1400, #100d00);
+    border: 1px solid #78350f;
+    box-shadow: 0 0 48px rgba(251,191,36,0.14), 0 0 0 1px rgba(251,191,36,0.07);
+  }
+
+  .twist-eyebrow {
+    font-size: 9px;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    margin-bottom: 8px;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .twist-card.bad  .twist-eyebrow { color: #f87171; }
+  .twist-card.good .twist-eyebrow { color: #4ade80; }
+  .twist-card.mixed .twist-eyebrow { color: #fbbf24; }
+
+  .twist-eyebrow::before {
+    content: '';
+    display: inline-block;
+    width: 5px; height: 5px;
+    border-radius: 50%;
+    animation: pulse 1s infinite;
+  }
+  .twist-card.bad  .twist-eyebrow::before { background: #f87171; }
+  .twist-card.good .twist-eyebrow::before { background: #4ade80; }
+  .twist-card.mixed .twist-eyebrow::before { background: #fbbf24; }
+
+  .twist-headline {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--text-bright);
+    line-height: 1.4;
+    margin-bottom: 10px;
+  }
+  .twist-body {
+    font-size: 11.5px;
+    color: var(--text-dim);
+    line-height: 1.65;
+    margin-bottom: 16px;
+  }
+
+  /* Delta chips row */
+  .twist-deltas {
+    display: flex; flex-wrap: wrap; gap: 6px;
+    margin-bottom: 18px;
+  }
+  .twist-delta-chip {
+    font-size: 10px;
+    font-weight: 600;
+    padding: 3px 9px;
+    border-radius: 3px;
+    display: flex; align-items: center; gap: 4px;
+    animation: chipPop 0.4s cubic-bezier(0.34,1.56,0.64,1) backwards;
+  }
+  .twist-delta-chip:nth-child(1) { animation-delay: 0.1s; }
+  .twist-delta-chip:nth-child(2) { animation-delay: 0.18s; }
+  .twist-delta-chip:nth-child(3) { animation-delay: 0.26s; }
+  .twist-delta-chip:nth-child(4) { animation-delay: 0.34s; }
+  .twist-delta-chip:nth-child(5) { animation-delay: 0.42s; }
+  .twist-delta-chip:nth-child(6) { animation-delay: 0.50s; }
+  @keyframes chipPop {
+    from { opacity:0; transform: scale(0.5); }
+    to   { opacity:1; transform: scale(1); }
+  }
+  .chip-pos { background: rgba(74,222,128,0.12); color: #4ade80; border: 1px solid rgba(74,222,128,0.25); }
+  .chip-neg { background: rgba(248,113,113,0.12); color: #f87171; border: 1px solid rgba(248,113,113,0.25); }
+  .chip-str-pos { background: rgba(74,222,128,0.1);  color: #4ade80; border: 1px solid rgba(74,222,128,0.2); }
+  .chip-str-neg { background: rgba(248,113,113,0.1); color: #f87171; border: 1px solid rgba(248,113,113,0.2); }
+
+  .twist-continue-btn {
+    width: 100%;
+    background: transparent;
+    border: 1px solid var(--border2);
+    border-radius: 4px;
+    padding: 9px;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    color: var(--text-dim);
+    cursor: pointer;
+    transition: all 0.15s;
+    letter-spacing: 0.06em;
+  }
+  .twist-continue-btn:hover { border-color: var(--text-dim); color: var(--text); }
+
+  /* ─── FLOATING DELTA TOASTS ─── */
+  .float-delta {
+    position: fixed;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 13px;
+    font-weight: 600;
+    pointer-events: none;
+    z-index: 600;
+    animation: floatUp 1.6s ease forwards;
+    white-space: nowrap;
+  }
+  .float-delta.pos { color: #4ade80; text-shadow: 0 0 12px rgba(74,222,128,0.5); }
+  .float-delta.neg { color: #f87171; text-shadow: 0 0 12px rgba(248,113,113,0.5); }
+  @keyframes floatUp {
+    0%   { opacity: 0; transform: translateY(0) scale(0.8); }
+    15%  { opacity: 1; transform: translateY(-8px) scale(1); }
+    70%  { opacity: 1; transform: translateY(-32px) scale(1); }
+    100% { opacity: 0; transform: translateY(-56px) scale(0.9); }
+  }
+
+  /* Sidebar trust bar shake on twist hit */
+  @keyframes trustShake {
+    0%,100% { transform: translateX(0); }
+    20%      { transform: translateX(-4px); }
+    40%      { transform: translateX(4px); }
+    60%      { transform: translateX(-3px); }
+    80%      { transform: translateX(3px); }
+  }
+  .trust-shake { animation: trustShake 0.4s ease; }
+
+  /* ─── BALANCE METER ─── */
+  .sidebar-section-label .balance-badge {
+    font-size: 9px;
+    padding: 1px 6px;
+    border-radius: 2px;
+    letter-spacing: 0.05em;
+    font-weight: 600;
+  }
+  .balance-badge.balanced { background: rgba(74,222,128,0.15); color: #4ade80; border: 1px solid rgba(74,222,128,0.3); }
+  .balance-badge.warning  { background: rgba(251,191,36,0.15); color: #fbbf24; border: 1px solid rgba(251,191,36,0.3); }
+  .balance-badge.critical { background: rgba(248,113,113,0.15); color: #f87171; border: 1px solid rgba(248,113,113,0.3); }
+
+  #balance-bar-wrap {
+    margin-top: 10px;
+    padding: 8px 12px 10px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg2);
+  }
+  .balance-label-row {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 5px;
+  }
+  .balance-label-text {
+    font-size: 9px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--text-dim);
+  }
+  .balance-score-text {
+    font-size: 10px; color: var(--text-dim);
+  }
+  .balance-track {
+    height: 5px;
+    background: var(--bg3);
+    border-radius: 3px;
+    border: 1px solid var(--border);
+    position: relative;
+    overflow: visible;
+  }
+  /* left=bad right=good, needle in center */
+  .balance-fill-bad {
+    position: absolute; left: 0; top: 0; bottom: 0;
+    background: linear-gradient(90deg, #7f1d1d, #f87171);
+    border-radius: 3px 0 0 3px;
+    transition: width 0.7s ease;
+  }
+  .balance-fill-good {
+    position: absolute; right: 0; top: 0; bottom: 0;
+    background: linear-gradient(270deg, #14532d, #4ade80);
+    border-radius: 0 3px 3px 0;
+    transition: width 0.7s ease;
+  }
+  /* sweet-spot zone marker in center */
+  .balance-sweet-zone {
+    position: absolute;
+    top: -2px; bottom: -2px;
+    left: calc(50% - 12px); width: 24px;
+    border: 1px solid rgba(251,191,36,0.5);
+    border-radius: 2px;
+    background: rgba(251,191,36,0.06);
+    pointer-events: none;
+  }
+  .balance-needle {
+    position: absolute;
+    top: -4px; bottom: -4px;
+    width: 2px;
+    background: var(--text-bright);
+    border-radius: 1px;
+    transition: left 0.7s cubic-bezier(0.34,1.2,0.64,1);
+    box-shadow: 0 0 6px rgba(255,255,255,0.4);
+  }
+  .balance-hint {
+    font-size: 9px; color: var(--text-dim); margin-top: 4px; text-align: center;
+    font-style: italic;
+  }
+
+  /* log entry twist variant */
+  .log-entry.twist { border-left-color: var(--purple); }
+
+  /* ─── TWIST COOLDOWN BADGE in topbar ─── */
+  #twist-countdown {
+    font-size: 10px;
+    color: var(--purple);
+    display: none;
+    align-items: center;
+    gap: 4px;
+    opacity: 0.8;
+  }
+  #twist-countdown.visible { display: flex; }
+</style>
+</head>
+<body>
+
+<!-- TWIST OVERLAY -->
+<div id="twist-overlay">
+  <div class="twist-card" id="twist-card">
+    <div class="twist-eyebrow" id="twist-eyebrow">⚡ Unexpected Event</div>
+    <div class="twist-headline" id="twist-headline"></div>
+    <div class="twist-body" id="twist-body"></div>
+    <div class="twist-deltas" id="twist-deltas"></div>
+    <button class="twist-continue-btn" onclick="dismissTwist()">Press any key to continue →</button>
+  </div>
+</div>
+
+<!-- START SCREEN -->
+<div id="start-screen">
+  <div class="start-grid"></div>
+  <div class="start-glow"></div>
+  <div class="start-inner">
+    <div class="start-eyebrow">greytHR · SaaS · Launch Day</div>
+    <div class="start-title"><span class="ship">Ship</span> It</div>
+    <div class="start-subtitle">A UX Lead Survival Story</div>
+    <div class="start-tagline">
+      Your therapy is <em>not covered</em> by this company's insurance
+    </div>
+    <div class="start-meta">
+      <div class="start-meta-item">Play as Arpit Girotra, UX Lead</div>
+      <div class="start-meta-item">8 hours. Infinite disasters.</div>
+      <div class="start-meta-item">10 possible endings</div>
+      <div class="start-meta-item">Keyboard shortcuts: 1–4</div>
+    </div>
+    <button class="start-btn" onclick="startGame()">→ Clock In</button>
+    <div class="start-legal">
+      Fictional. Any resemblance to actual launches is purely traumatic.
+    </div>
+  </div>
+</div>
+
+<!-- ENDING SCREEN -->
+<div id="ending-screen">
+  <div class="ending-emoji" id="ending-emoji"></div>
+  <div class="ending-rarity" id="ending-rarity"></div>
+  <div class="ending-title" id="ending-title"></div>
+  <div class="ending-accent-line" id="ending-accent-line"></div>
+  <div class="ending-condition" id="ending-condition"></div>
+  <div class="ending-sub" id="ending-sub"></div>
+  <div class="ending-stats" id="ending-stats"></div>
+  <button class="restart-btn" onclick="restartGame()">↺ New Run</button>
+</div>
+
+<!-- APP -->
+<div id="app">
+  <!-- TOP BAR -->
+  <div id="topbar">
+    <div class="tb-logo">Ship<span>It</span></div>
+    <div class="tb-divider"></div>
+    <div class="tb-time">
+      <span id="tb-hour-label" class="hour-label">Hour 1 of 8</span>
+      <span id="tb-time-val">06:00</span>
+    </div>
+    <div class="tb-stress-wrap">
+      <div class="tb-stress-label">Stress</div>
+      <div class="tb-stress-bar">
+        <div class="tb-stress-fill" id="stress-fill"></div>
+      </div>
+      <div class="tb-stress-val" id="stress-val">0</div>
+    </div>
+    <div id="twist-countdown"><span>⚡</span><span id="twist-cd-text">twist ready</span></div>
+    <div class="tb-avatar">🧑‍💻</div>
+  </div>
+
+  <!-- MAIN -->
+  <div id="main">
+    <!-- SIDEBAR -->
+    <div id="sidebar">
+      <div class="sidebar-section">
+        <div class="sidebar-section-label">
+          Stakeholder Trust
+        </div>
+        <div class="trust-row">
+          <div class="trust-name">CEO</div>
+          <div class="trust-bar-wrap"><div class="trust-bar-fill" id="trust-ceo" style="width:70%"></div></div>
+          <div class="trust-val" id="trust-ceo-val">70</div>
+        </div>
+        <div class="trust-row">
+          <div class="trust-name">PM</div>
+          <div class="trust-bar-wrap"><div class="trust-bar-fill" id="trust-pm" style="width:30%"></div></div>
+          <div class="trust-val" id="trust-pm-val">30</div>
+        </div>
+        <div class="trust-row">
+          <div class="trust-name">Dev</div>
+          <div class="trust-bar-wrap"><div class="trust-bar-fill" id="trust-dev" style="width:60%"></div></div>
+          <div class="trust-val" id="trust-dev-val">60</div>
+        </div>
+        <div class="trust-row">
+          <div class="trust-name">Design</div>
+          <div class="trust-bar-wrap"><div class="trust-bar-fill" id="trust-design" style="width:80%"></div></div>
+          <div class="trust-val" id="trust-design-val">80</div>
+        </div>
+        <div class="trust-row">
+          <div class="trust-name">Users</div>
+          <div class="trust-bar-wrap"><div class="trust-bar-fill" id="trust-users" style="width:50%"></div></div>
+          <div class="trust-val" id="trust-users-val">50</div>
+        </div>
+      </div>
+      <!-- BALANCE METER -->
+      <div id="balance-bar-wrap">
+        <div class="balance-label-row">
+          <span class="balance-label-text">Balance</span>
+          <span class="balance-score-text" id="balance-score-text">50</span>
+        </div>
+        <div class="balance-track">
+          <div class="balance-fill-bad" id="balance-fill-bad" style="width:0%"></div>
+          <div class="balance-fill-good" id="balance-fill-good" style="width:0%"></div>
+          <div class="balance-sweet-zone"></div>
+          <div class="balance-needle" id="balance-needle" style="left:50%"></div>
+        </div>
+        <div class="balance-hint" id="balance-hint">keep the needle centered to win</div>
+      </div>
+      <div id="decision-log">
+        <div class="log-label">Decision Log</div>
+        <div id="log-entries"></div>
+      </div>
+    </div>
+
+    <!-- GAME AREA -->
+    <div id="game-area">
+      <div id="scene-wrap">
+        <div id="scene-counter">Hour 1 of 8 · Scene 1</div>
+        <div id="scene-text"></div>
+        <div id="flavor-wrap"></div>
+      </div>
+      <div id="loading">
+        <span style="color:var(--coral)">▸</span>
+        Processing<span class="loading-dots"><span>.</span><span>.</span><span>.</span></span>
+      </div>
+      <div id="choices-wrap"></div>
+    </div>
+  </div>
+</div>
+
+<div class="corner-deco">v1.0.0 · greythr · ship-it</div>
+
+<script>
+// ─── GAME STATE ───────────────────────────────────────────────
+let state = {
+  stress: 0,
+  trust: { CEO: 70, PM: 30, Dev: 60, Design: 80, Users: 50 },
+  timeRemaining: 8,
+  currentHour: 1,
+  sceneIndex: 1,
+  decisionHistory: [],
+  honestChoices: 0,
+  politicalChoices: 0,
+  chaoticChoices: 0,
+  twistCount: 0,
+  gameOver: false,
+  incitingVariant: Math.floor(Math.random() * 3),
+};
+
+// Twist cooldown: fire every 2–3 scenes, not on scene 1
+let scenesUntilNextTwist = 3;
+let twistPending = false;
+let twistDismissCallback = null;
+
+let conversationHistory = [];
+
+// ─── TWIST LIBRARY ────────────────────────────────────────────
+// Each twist: { tone:'bad'|'good'|'mixed', eyebrow, headline, body, deltas:{trust:{},stress} }
+const TWISTS = [
+  {
+    tone: 'bad',
+    eyebrow: '🔴 System Alert',
+    headline: 'Datadog is down. Your monitoring is blind.',
+    body: 'Production is running. You cannot tell if anything is broken. The error graphs are just… gone. A Slack message from DevOps reads "lol".',
+    deltas: { stress: 18, trust: { Dev: -12, CEO: -8 } }
+  },
+  {
+    tone: 'bad',
+    eyebrow: '📱 Trending Now',
+    headline: '"greytHR broke payroll" is trending on Twitter/X.',
+    body: 'It hasn\'t. Technically. But someone posted a screenshot of a loading spinner and 4,200 people have retweeted it. HR managers are not impressed.',
+    deltas: { stress: 20, trust: { Users: -18, CEO: -10 } }
+  },
+  {
+    tone: 'bad',
+    eyebrow: '📧 Forwarded Email',
+    headline: 'The CEO just forwarded a competitor\'s changelog to the team.',
+    body: 'No comment. Just "FYI." The changelog lists a feature you were supposed to ship last quarter. There is a read receipt.',
+    deltas: { stress: 15, trust: { CEO: -15, Design: -8 } }
+  },
+  {
+    tone: 'bad',
+    eyebrow: '🧑‍💻 Commit Alert',
+    headline: 'The intern pushed a hotfix. To main. With a typo in the button label.',
+    body: '"Submit Frm" is now live on the onboarding flow. 847 users have seen it. Three have filed support tickets asking if the product is in beta.',
+    deltas: { stress: 14, trust: { Users: -12, Dev: -10 } }
+  },
+  {
+    tone: 'bad',
+    eyebrow: '📅 Calendar Invite',
+    headline: 'Emergency board call added to your calendar. In 20 minutes.',
+    body: 'Title: "Launch Status Check." Attendees include people you have never met. There is no agenda. There is a dial-in number from 2019.',
+    deltas: { stress: 22, trust: { CEO: -6 } }
+  },
+  {
+    tone: 'good',
+    eyebrow: '🟢 Surprise Win',
+    headline: 'A power user posted a glowing review. Unprompted.',
+    body: '"Finally an HR tool that doesn\'t make me want to quit." It has 200 likes. Your CEO screenshot it and added three 🚀 emojis.',
+    deltas: { stress: -12, trust: { Users: 20, CEO: 12 } }
+  },
+  {
+    tone: 'good',
+    eyebrow: '☕ Slack DM',
+    headline: 'The dev lead just said "nice UX on this one, seriously."',
+    body: 'Unprompted. In public. In #general. It has four 🎉 reactions and one "agreed." You screenshot it immediately for your performance review.',
+    deltas: { stress: -10, trust: { Dev: 18, Design: 10 } }
+  },
+  {
+    tone: 'good',
+    eyebrow: '📊 Analytics Ping',
+    headline: 'Onboarding completion rate just hit 78%. Your old benchmark was 41%.',
+    body: 'The graph is going up and to the right. You have never seen this before in a live deploy. You blink at it for a full minute.',
+    deltas: { stress: -14, trust: { Users: 16, CEO: 10 } }
+  },
+  {
+    tone: 'good',
+    eyebrow: '💌 Inbound',
+    headline: 'A journalist from YourStory wants to feature the launch.',
+    body: 'Positive press. During a launch. You didn\'t know this was possible. You forward it to the CEO before reading it fully. He replies in 11 seconds.',
+    deltas: { stress: -8, trust: { CEO: 14, Users: 8 } }
+  },
+  {
+    tone: 'mixed',
+    eyebrow: '⚡ Plot Twist',
+    headline: 'Your PM un-quit. Via LinkedIn message.',
+    body: '"Hey, saw the launch is happening. Happy to jump back in if helpful." He is asking for co-lead credit on the launch post. The audacity is measurable.',
+    deltas: { stress: 8, trust: { PM: 20, Dev: -8, CEO: 5 } }
+  },
+  {
+    tone: 'mixed',
+    eyebrow: '🏦 Finance Alert',
+    headline: 'The CFO put a temporary spending freeze on launch-related expenses.',
+    body: 'That includes your Figma seat, the Loom subscription, and somehow the pizza you ordered for the team. The pizza has already been delivered.',
+    deltas: { stress: 12, trust: { CEO: -6, Design: -10, Dev: 5 } }
+  },
+  {
+    tone: 'mixed',
+    eyebrow: '📣 All-Hands Memo',
+    headline: 'CEO just sent a company-wide "launch hype" email. He misspelled your name.',
+    body: '"Huge thanks to Arpit Girnota for leading UX." 200 employees have read it. Two have already replied-all to correct the spelling. One has not.',
+    deltas: { stress: 6, trust: { CEO: 8, Users: 5, Design: -5 } }
+  },
+  {
+    tone: 'mixed',
+    eyebrow: '🔀 Scope Creep',
+    headline: 'Marketing added a last-minute banner without telling anyone.',
+    body: '"BETA LAUNCH - FEATURES MAY CHANGE." They thought it was reassuring. Design is furious. Users are confused. The CEO thinks it\'s fine.',
+    deltas: { stress: 14, trust: { Design: -15, Users: -8, CEO: 6 } }
+  },
+  {
+    tone: 'bad',
+    eyebrow: '🔕 Silent Chaos',
+    headline: 'Your lead designer is AFK. Phone off. No ETA.',
+    body: 'There are four open design questions blocking dev. The Figma file has a comment from 2 hours ago that just says "???" with no context.',
+    deltas: { stress: 16, trust: { Design: -14, Dev: -8 } }
+  },
+  {
+    tone: 'good',
+    eyebrow: '🎉 Customer Shoutout',
+    headline: 'An enterprise client just shared the launch internally across 500 employees.',
+    body: 'They adopted it in real time. Your product is being used by people right now. It\'s working. This is what you built it for. Breathe.',
+    deltas: { stress: -16, trust: { Users: 20, CEO: 12, Design: 8 } }
+  },
+];
+
+// ─── BALANCE ENGINE ───────────────────────────────────────────
+// Balance = how "centered" everything is. 0 = pure chaos, 100 = perfect balance.
+// Computed from: avg trust spread (variance), stress distance from 45, and decision mix.
+function computeBalance() {
+  const vals = Object.values(state.trust);
+  const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+  // variance from mean — smaller variance = more balanced
+  const variance = vals.reduce((a, b) => a + Math.abs(b - avg), 0) / vals.length;
+  const varianceScore = Math.max(0, 100 - variance * 1.5); // 0–100
+
+  // stress sweet spot is 30–55 (functional anxiety, not paralysis)
+  const stressDist = Math.abs(state.stress - 42);
+  const stressScore = Math.max(0, 100 - stressDist * 1.8);
+
+  // decision balance: penalise monoculture
+  const total = state.honestChoices + state.politicalChoices + state.chaoticChoices;
+  let decisionScore = 50;
+  if (total > 0) {
+    const dominant = Math.max(state.honestChoices, state.politicalChoices, state.chaoticChoices);
+    const dominance = dominant / total; // 0.33=perfect mix → 1.0=all one type
+    decisionScore = Math.max(0, 100 - (dominance - 0.33) * 120);
+  }
+
+  return Math.round(varianceScore * 0.4 + stressScore * 0.35 + decisionScore * 0.25);
+}
+
+function updateBalanceMeter() {
+  const balance = computeBalance();
+  // needle position: 0% balance = left (bad), 100% = right (good)
+  const needlePct = balance; // 0–100
+  document.getElementById('balance-needle').style.left = needlePct + '%';
+  document.getElementById('balance-score-text').textContent = balance;
+
+  // fill bars from center outward
+  const deviation = Math.abs(balance - 50);
+  if (balance < 50) {
+    document.getElementById('balance-fill-bad').style.width = (50 - balance) + '%';
+    document.getElementById('balance-fill-good').style.width = '0%';
+  } else {
+    document.getElementById('balance-fill-good').style.width = (balance - 50) + '%';
+    document.getElementById('balance-fill-bad').style.width = '0%';
+  }
+
+  const hint = document.getElementById('balance-hint');
+  if (balance >= 44 && balance <= 56) {
+    hint.textContent = '✓ in the zone — keep it here';
+    hint.style.color = 'var(--green)';
+  } else if (balance >= 35 && balance < 44) {
+    hint.textContent = 'drifting chaotic — stabilize';
+    hint.style.color = 'var(--yellow)';
+  } else if (balance > 56 && balance <= 65) {
+    hint.textContent = 'playing it too safe — take risks';
+    hint.style.color = 'var(--yellow)';
+  } else if (balance < 35) {
+    hint.textContent = '⚠ spiral — decisions are too extreme';
+    hint.style.color = 'var(--red)';
+  } else {
+    hint.textContent = '⚠ too calculated — nobody trusts a robot';
+    hint.style.color = 'var(--red)';
+  }
+
+  return balance;
+}
+
+// ─── FLOATING DELTA TOASTS ────────────────────────────────────
+function spawnFloatingDelta(text, isPos, anchorEl) {
+  const el = document.createElement('div');
+  el.className = 'float-delta ' + (isPos ? 'pos' : 'neg');
+  el.textContent = text;
+
+  // position near the anchor element
+  let x = window.innerWidth / 2, y = window.innerHeight / 2;
+  if (anchorEl) {
+    const r = anchorEl.getBoundingClientRect();
+    x = r.left + r.width / 2 + (Math.random() * 40 - 20);
+    y = r.top + Math.random() * 10;
+  }
+  el.style.left = x + 'px';
+  el.style.top  = y + 'px';
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 1700);
+}
+
+function flashTrustRow(key) {
+  const id = 'trust-' + key.toLowerCase();
+  const row = document.getElementById(id)?.closest('.trust-row');
+  if (!row) return;
+  row.classList.remove('trust-shake');
+  void row.offsetWidth; // reflow
+  row.classList.add('trust-shake');
+  setTimeout(() => row.classList.remove('trust-shake'), 500);
+}
+
+// ─── TWIST ENGINE ─────────────────────────────────────────────
+let _twistResolve = null;
+
+function fireTwist() {
+  const twist = TWISTS[Math.floor(Math.random() * TWISTS.length)];
+  state.twistCount++;
+
+  // Build the card
+  const card = document.getElementById('twist-card');
+  card.className = 'twist-card ' + twist.tone;
+  document.getElementById('twist-eyebrow').textContent = twist.eyebrow;
+  document.getElementById('twist-headline').textContent = twist.headline;
+  document.getElementById('twist-body').textContent = twist.body;
+
+  // Build delta chips
+  const deltasEl = document.getElementById('twist-deltas');
+  deltasEl.innerHTML = '';
+  if (twist.deltas.stress) {
+    const chip = document.createElement('div');
+    const pos = twist.deltas.stress < 0;
+    chip.className = 'twist-delta-chip ' + (pos ? 'chip-str-pos' : 'chip-str-neg');
+    chip.textContent = (pos ? '↓' : '↑') + ' Stress ' + (pos ? '' : '+') + twist.deltas.stress;
+    deltasEl.appendChild(chip);
+  }
+  if (twist.deltas.trust) {
+    Object.entries(twist.deltas.trust).forEach(([k, v]) => {
+      const chip = document.createElement('div');
+      chip.className = 'twist-delta-chip ' + (v > 0 ? 'chip-pos' : 'chip-neg');
+      chip.textContent = (v > 0 ? '+' : '') + v + ' ' + k;
+      deltasEl.appendChild(chip);
+    });
+  }
+
+  // Show overlay
+  const overlay = document.getElementById('twist-overlay');
+  overlay.classList.add('active');
+
+  // Apply deltas after short delay (let player read first)
+  setTimeout(() => {
+    applyTwistDeltas(twist);
+  }, 600);
+
+  // Return a promise resolved on dismiss
+  return new Promise(resolve => { _twistResolve = resolve; });
+}
+
+function applyTwistDeltas(twist) {
+  if (twist.deltas.stress !== undefined) {
+    state.stress = Math.max(0, Math.min(100, state.stress + twist.deltas.stress));
+    const stressEl = document.getElementById('stress-fill');
+    spawnFloatingDelta(
+      (twist.deltas.stress > 0 ? '+' : '') + twist.deltas.stress + ' Stress',
+      twist.deltas.stress < 0,
+      stressEl
+    );
+  }
+  if (twist.deltas.trust) {
+    Object.entries(twist.deltas.trust).forEach(([k, v]) => {
+      if (state.trust[k] !== undefined) {
+        state.trust[k] = Math.max(0, Math.min(100, state.trust[k] + v));
+        const barEl = document.getElementById('trust-' + k.toLowerCase());
+        spawnFloatingDelta((v > 0 ? '+' : '') + v + ' ' + k, v > 0, barEl);
+        flashTrustRow(k);
+      }
+    });
+  }
+  updateUI();
+
+  // Log it
+  addTwistLog(twist.headline);
+}
+
+function dismissTwist() {
+  const overlay = document.getElementById('twist-overlay');
+  overlay.classList.remove('active');
+  if (_twistResolve) { _twistResolve(); _twistResolve = null; }
+}
+
+function addTwistLog(label) {
+  const logEl = document.getElementById('log-entries');
+  const entry = document.createElement('div');
+  entry.className = 'log-entry twist';
+  entry.innerHTML = `<div class="log-hour">⚡ Twist · H${state.currentHour}</div>${label}`;
+  logEl.appendChild(entry);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+// Dismiss twist on any key
+document.addEventListener('keydown', (e) => {
+  if (document.getElementById('twist-overlay').classList.contains('active')) {
+    if (e.key !== 'Tab') { dismissTwist(); return; }
+  }
+  const num = parseInt(e.key);
+  if (num >= 1 && num <= 4) {
+    const btns = document.querySelectorAll('.choice-btn:not(:disabled)');
+    if (btns[num - 1]) btns[num - 1].click();
+  }
+});
+
+// ─── API CALL ─────────────────────────────────────────────────
+async function callClaudeAPI(userMessage) {
+  const balance = computeBalance();
+  const systemPrompt = `You are the narrative engine for "Ship It" — a darkly funny text-based browser game about a UX Lead (Arpit Girotra) surviving a catastrophic product launch day at greytHR, a mid-sized SaaS company.
+
+CURRENT GAME STATE:
+${JSON.stringify(state, null, 2)}
+CURRENT BALANCE SCORE: ${balance}/100 (40–60 is the winning zone)
+
+YOUR ROLE:
+- Generate reactive, context-aware story beats with dry, industry-insider humor
+- Respect the state object fully — reference previous decisions, escalate tension as time_remaining drops
+- Never repeat scene setups
+- Hour 1–2: chaos begins (PM quit, CEO panic, intern pushed to prod)
+- Hour 3–5: fires multiply, stakeholders demand things
+- Hour 6–7: critical decisions, things break or stabilize
+- Hour 8: final reckoning, ending convergence
+
+WINNING IS ABOUT BALANCE:
+The player wins "Actually Good" not by maxing trust or minimizing stress, but by keeping balance (40–60). Good choices sometimes hurt short-term. Bad events can be recovered from. Encourage choices that are nuanced, not just "safe."
+
+RESPONSE FORMAT — return ONLY valid JSON, no markdown, no preamble:
+{
+  "scene": "2–4 sentences of sharp situational prose. Dark, funny, insider UX/PM humor. Reference prior decisions.",
+  "flavor": {
+    "type": "slack|calendar|sticky|notif",
+    "header": "channel or sender or label",
+    "sender": "person name (for slack only)",
+    "time": "time string",
+    "body": "the actual message/content, 1–3 sentences, specific and funny"
+  },
+  "choices": [
+    {
+      "id": 1,
+      "label": "The visible choice label — realistic UX/PM jargon",
+      "hint": "stress ±N / trust hint",
+      "type": "honest|political|chaotic",
+      "stateDeltas": {
+        "stress": 0,
+        "trust": { "CEO": 0, "PM": 0, "Dev": 0, "Design": 0, "Users": 0 }
+      }
+    }
+  ],
+  "hourLabel": "Hour X of 8",
+  "gameOver": false,
+  "endingTrigger": null
+}
+
+RULES:
+- Always 3–4 choices with meaningfully different consequences
+- stateDeltas.stress: range −20 to +25
+- trust deltas: range −25 to +20 per stakeholder
+- If balance < 30 or balance > 70, nudge the player back: at least one choice should help re-center
+- If state.stress >= 90, at least one choice should offer stress relief
+- If state.timeRemaining <= 1, set gameOver: true and endingTrigger
+- endingTrigger logic — pick FIRST match:
+  - "actually_good": balance 40–60 AND avg_trust > 60 AND stress < 55 AND honestChoices >= 3 [LEGENDARY]
+  - "the_consultancy": politicalChoices >= 5 AND CEO trust > 75 AND Dev trust < 35 [EPIC]
+  - "chaos_architect": chaoticChoices >= 4 AND stress 70–89 AND Users trust > 40 [EPIC]
+  - "viral_disaster": Users trust < 25 OR stress > 90 [RARE]
+  - "the_burnout": stress >= 80 AND avg_trust < 45 [RARE]
+  - "promoted_to_pm": PM trust < 20 AND honestChoices > politicalChoices AND avg_trust > 55 [RARE]
+  - "postmortem": Dev trust < 35 AND stress >= 55 [UNCOMMON]
+  - "quiet_quitting": politicalChoices > honestChoices AND stress > 65 [UNCOMMON]
+  - "design_handoff_hell": Design trust < 30 AND Users trust < 45 [UNCOMMON]
+  - "ship_it": default [COMMON]
+- Keep scene text under 80 words, flavor body under 40 words, label under 60 chars, hint under 25 chars`;
+
+  const response = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model: "claude-sonnet-4-20250514",
+      max_tokens: 1000,
+      system: systemPrompt,
+      messages: [...conversationHistory, { role: "user", content: userMessage }]
+    })
+  });
+
+  const data = await response.json();
+  const text = data.content.map(i => i.text || "").join("");
+  const clean = text.replace(/```json|```/g, "").trim();
+
+  conversationHistory.push({ role: "user", content: userMessage });
+  conversationHistory.push({ role: "assistant", content: text });
+  if (conversationHistory.length > 12) conversationHistory = conversationHistory.slice(-10);
+
+  return JSON.parse(clean);
+}
+
+// ─── UI UPDATES ───────────────────────────────────────────────
+function updateUI() {
+  const s = Math.max(0, Math.min(100, state.stress));
+  const fill = document.getElementById('stress-fill');
+  fill.style.width = s + '%';
+  fill.className = 'tb-stress-fill' + (s >= 80 ? ' danger' : s >= 50 ? ' warn' : '');
+  document.getElementById('stress-val').textContent = s;
+
+  if (s >= 90) {
+    document.getElementById('app').classList.add('glitching');
+    setTimeout(() => document.getElementById('app').classList.remove('glitching'), 800);
+  }
+
+  const baseHour = 6 + (8 - state.timeRemaining);
+  const timeStr = `0${baseHour}:00`.slice(-5);
+  document.getElementById('tb-time-val').textContent = timeStr;
+  document.getElementById('tb-hour-label').textContent = `Hour ${state.currentHour} of 8`;
+
+  Object.entries(state.trust).forEach(([k, v]) => {
+    const val = Math.max(0, Math.min(100, v));
+    const key = k.toLowerCase();
+    const f = document.getElementById(`trust-${key}`);
+    const ve = document.getElementById(`trust-${key}-val`);
+    if (f) { f.style.width = val + '%'; f.style.background = val < 30 ? 'var(--red)' : val < 50 ? 'var(--yellow)' : 'var(--coral)'; }
+    if (ve) ve.textContent = val;
+  });
+
+  updateBalanceMeter();
+}
+
+function renderFlavorCard(flavor) {
+  const wrap = document.getElementById('flavor-wrap');
+  if (!flavor) { wrap.innerHTML = ''; return; }
+  const type = flavor.type || 'notif';
+  let html = `<div class="flavor-card ${type}">`;
+  if (type === 'slack') {
+    html += `<div class="flavor-header"><span class="slack-app">Slack</span><span class="slack-sender">@${flavor.sender || flavor.header || 'unknown'}</span><span class="slack-time">${flavor.time || 'just now'}</span></div><div class="slack-body">${flavor.body || ''}</div>`;
+  } else if (type === 'calendar') {
+    html += `<div class="flavor-header">📅 ${flavor.header || 'Calendar'} · ${flavor.time || ''}</div><div>${flavor.body || ''}</div>`;
+  } else if (type === 'sticky') {
+    html += `<div class="flavor-header">📝 ${flavor.header || 'Note'}</div><div>${flavor.body || ''}</div>`;
+  } else {
+    html += `<div class="flavor-header">🔔 ${flavor.header || 'Notification'}</div><div>${flavor.body || ''}</div>`;
+  }
+  html += '</div>';
+  wrap.innerHTML = html;
+}
+
+function renderScene(data) {
+  document.getElementById('scene-counter').textContent =
+    `${data.hourLabel || 'Hour ' + state.currentHour + ' of 8'} · Scene ${state.sceneIndex}`;
+
+  const sceneEl = document.getElementById('scene-text');
+  sceneEl.innerHTML = '';
+  const words = (data.scene || '').split(' ');
+  words.forEach((word, i) => {
+    const span = document.createElement('span');
+    span.className = 'word';
+    span.style.animationDelay = (i * 35) + 'ms';
+    span.textContent = word + ' ';
+    sceneEl.appendChild(span);
+  });
+
+  renderFlavorCard(data.flavor);
+
+  const choicesWrap = document.getElementById('choices-wrap');
+  choicesWrap.innerHTML = '';
+  (data.choices || []).forEach((c, idx) => {
+    const btn = document.createElement('button');
+    btn.className = 'choice-btn';
+    btn.innerHTML = `<div class="choice-key">${idx + 1}</div><div class="choice-label">${c.label}</div><div class="choice-hint">${c.hint || ''}</div>`;
+    btn.onclick = () => makeChoice(c, idx, btn);
+    choicesWrap.appendChild(btn);
+  });
+
+  // Update twist countdown badge
+  updateTwistBadge();
+}
+
+function updateTwistBadge() {
+  const badge = document.getElementById('twist-countdown');
+  const cdText = document.getElementById('twist-cd-text');
+  if (scenesUntilNextTwist <= 0) {
+    badge.classList.add('visible');
+    cdText.textContent = 'twist imminent';
+  } else {
+    badge.classList.add('visible');
+    cdText.textContent = `twist in ${scenesUntilNextTwist}`;
+  }
+}
+
+function addLogEntry(choice) {
+  const logEl = document.getElementById('log-entries');
+  const entry = document.createElement('div');
+  entry.className = `log-entry ${choice.type || ''}`;
+  entry.innerHTML = `<div class="log-hour">Hour ${state.currentHour}</div>${choice.label}`;
+  logEl.appendChild(entry);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+// ─── GAME LOGIC ───────────────────────────────────────────────
+async function makeChoice(choice, idx, btnEl) {
+  document.querySelectorAll('.choice-btn').forEach(b => b.disabled = true);
+  btnEl.classList.add('selected');
+
+  // Apply deltas + spawn floating toasts
+  const d = choice.stateDeltas || {};
+  if (d.stress !== undefined) {
+    state.stress = Math.max(0, Math.min(100, state.stress + d.stress));
+    spawnFloatingDelta((d.stress > 0 ? '+' : '') + d.stress + ' Stress', d.stress < 0,
+      document.getElementById('stress-fill'));
+  }
+  if (d.trust) {
+    Object.entries(d.trust).forEach(([k, v]) => {
+      if (state.trust[k] !== undefined && v !== 0) {
+        state.trust[k] = Math.max(0, Math.min(100, state.trust[k] + v));
+        const barEl = document.getElementById('trust-' + k.toLowerCase());
+        spawnFloatingDelta((v > 0 ? '+' : '') + v + ' ' + k, v > 0, barEl);
+        flashTrustRow(k);
+      }
+    });
+  }
+
+  if (choice.type === 'honest') state.honestChoices++;
+  else if (choice.type === 'political') state.politicalChoices++;
+  else if (choice.type === 'chaotic') state.chaoticChoices++;
+
+  state.decisionHistory.push({ hour: state.currentHour, label: choice.label, type: choice.type });
+  state.sceneIndex++;
+
+  if (state.sceneIndex % 2 === 0) {
+    state.timeRemaining = Math.max(0, state.timeRemaining - 1);
+    state.currentHour = Math.min(8, state.currentHour + 1);
+  }
+
+  addLogEntry(choice);
+  updateUI();
+
+  // ── TWIST CHECK ──────────────────────────────────────────────
+  scenesUntilNextTwist--;
+  if (scenesUntilNextTwist <= 0 && state.sceneIndex > 2) {
+    twistPending = true;
+    scenesUntilNextTwist = 2 + Math.floor(Math.random() * 2); // next in 2–3 scenes
+  }
+
+  document.getElementById('choices-wrap').innerHTML = '';
+  const loading = document.getElementById('loading');
+  loading.classList.add('active');
+
+  // Fire twist (interrupts mid-loading — player must dismiss before next scene loads)
+  if (twistPending) {
+    twistPending = false;
+    loading.classList.remove('active');
+    await fireTwist(); // blocks until dismissed
+    loading.classList.add('active');
+  }
+
+  try {
+    const prompt = `Player chose: "${choice.label}" (type: ${choice.type}). Balance score: ${computeBalance()}/100. State: stress=${state.stress}, trust=${JSON.stringify(state.trust)}, timeRemaining=${state.timeRemaining}, honestChoices=${state.honestChoices}, politicalChoices=${state.politicalChoices}, chaoticChoices=${state.chaoticChoices}. Generate the next scene.`;
+    const data = await callClaudeAPI(prompt);
+    loading.classList.remove('active');
+
+    if (data.gameOver || state.timeRemaining <= 0) {
+      showEnding(data.endingTrigger || computeEnding());
+      return;
+    }
+
+    renderScene(data);
+  } catch (err) {
+    loading.classList.remove('active');
+    console.error(err);
+    renderFallbackScene();
+  }
+}
+
+function computeEnding() {
+  const avgTrust = Object.values(state.trust).reduce((a, b) => a + b, 0) / 5;
+  const balance = computeBalance();
+  const { stress, trust, honestChoices, politicalChoices, chaoticChoices } = state;
+
+  if (balance >= 40 && balance <= 60 && avgTrust > 60 && stress < 55 && honestChoices >= 3) return 'actually_good';
+  if (politicalChoices >= 5 && trust.CEO > 75 && trust.Dev < 35 && trust.Design < 40) return 'the_consultancy';
+  if (chaoticChoices >= 4 && stress >= 70 && stress < 90 && trust.Users > 40) return 'chaos_architect';
+  if (trust.Users < 25 || stress > 90) return 'viral_disaster';
+  if (stress >= 80 && avgTrust < 45) return 'the_burnout';
+  if (trust.PM < 20 && honestChoices > politicalChoices && avgTrust > 55) return 'promoted_to_pm';
+  if (trust.Dev < 35 && stress >= 55) return 'postmortem';
+  if (politicalChoices > honestChoices && stress > 65 && trust.Design < 45) return 'quiet_quitting';
+  if (trust.Design < 30 && trust.Users < 45) return 'design_handoff_hell';
+  return 'ship_it';
+}
+
+function showEnding(type) {
+  const endings = {
+    'actually_good': { emoji:'✨', title:'Actually Good', rarity:'legendary', rarityLabel:'⭐ Legendary', accentColor:'#fbbf24', theme:'theme-gold', condition:'Balance 40–60 · avg trust > 60 · stress < 55 · 3+ honest calls', sub:'Users like it. Stakeholders are weirdly calm. The intern is being mentored properly. You shipped something honest, balanced, and it worked. Nobody will believe this story at your next interview.' },
+    'viral_disaster': { emoji:'📰', title:'Viral Disaster', rarity:'rare', rarityLabel:'◆ Rare', accentColor:'#f87171', theme:'theme-red', condition:'User trust < 25 OR stress > 90', sub:'TechCrunch ran it as "The UX Dark Pattern That Fooled 50,000 HR Professionals." The tweet got 40K likes. Your name is in the article twice. LinkedIn is a war zone.' },
+    'postmortem': { emoji:'🔥', title:'Postmortem', rarity:'uncommon', rarityLabel:'▲ Uncommon', accentColor:'#fb923c', theme:'theme-orange', condition:'Dev trust < 35 · Stress ≥ 55', sub:'It went live at 2 PM. It went down at 2:17 PM. The incident report names you in three sections. You\'ve been invited to "share learnings" at the all-hands. They mean blame.' },
+    'quiet_quitting': { emoji:'😶', title:'Quiet Quitting', rarity:'uncommon', rarityLabel:'▲ Uncommon', accentColor:'#71717a', theme:'theme-default', condition:'Political > honest · Stress > 65 · Design trust < 45', sub:'You filed PTO at 2 PM. Nobody noticed until 4:30. The launch happened without you — or a UX Lead, or design review, or any of that. Your LinkedIn is open to work.' },
+    'ship_it': { emoji:'🚀', title:'Ship It', rarity:'common', rarityLabel:'● Common', accentColor:'#e8856a', theme:'theme-default', condition:'Default ending — survived the day', sub:'It\'s not pretty. The Figma file has 47 detached components. But it\'s live. At 2 AM. Which is, technically, today. You\'re calling that a win and nobody can stop you.' },
+    'the_consultancy': { emoji:'🤝', title:'The Consultancy', rarity:'epic', rarityLabel:'◈ Epic', accentColor:'#a78bfa', theme:'theme-purple', condition:'Political ≥ 5 · CEO trust > 75 · Dev + Design trust < 40', sub:'The CEO loves you. Your dev team has you on read. The design system you promised is a 6-slide deck. McKinsey is hiring. You\'re considering it.' },
+    'chaos_architect': { emoji:'🌀', title:'Chaos Architect', rarity:'epic', rarityLabel:'◈ Epic', accentColor:'#fb923c', theme:'theme-orange', condition:'Chaotic ≥ 4 · Stress 70–89 · User trust > 40', sub:'You made no sense to anyone, broke every process, and somehow the users don\'t hate it. Three people quit mid-day. Someone has already written a Medium post about your "unorthodox leadership style."' },
+    'the_burnout': { emoji:'🪫', title:'The Burnout', rarity:'rare', rarityLabel:'◆ Rare', accentColor:'#60a5fa', theme:'theme-blue', condition:'Stress ≥ 80 · Avg trust < 45', sub:'The product shipped, technically. You remember very little after hour 4. Your out-of-office is already on. Your therapist has a cancellation tomorrow. You took it.' },
+    'promoted_to_pm': { emoji:'📋', title:'Promoted to PM', rarity:'rare', rarityLabel:'◆ Rare', accentColor:'#4ade80', theme:'theme-green', condition:'PM trust < 20 · Honest > political · Avg trust > 55', sub:'You did the PM\'s job, the design job, your own job, and a little bit of HR\'s job. "You\'re so good at the big picture stuff," the CEO said — your title is changing and your salary is not.' },
+    'design_handoff_hell': { emoji:'🖼️', title:'Design Handoff Hell', rarity:'uncommon', rarityLabel:'▲ Uncommon', accentColor:'#f472b6', theme:'theme-purple', condition:'Design trust < 30 · User trust < 45', sub:'The dev team implemented the wrong Figma frame. The shipped UI has a button in the wrong shade of gray. There is a Loom somewhere explaining everything. Nobody watched it.' },
+  };
+
+  const ending = endings[type] || endings['ship_it'];
+  const avgTrust = Math.round(Object.values(state.trust).reduce((a, b) => a + b, 0) / 5);
+  const balance = computeBalance();
+
+  const screen = document.getElementById('ending-screen');
+  screen.className = 'show ' + (ending.theme || 'theme-default');
+
+  document.getElementById('ending-emoji').textContent = ending.emoji;
+  document.getElementById('ending-title').textContent = ending.title;
+  document.getElementById('ending-sub').textContent = ending.sub;
+  document.getElementById('ending-condition').textContent = ending.condition;
+
+  const rarityEl = document.getElementById('ending-rarity');
+  rarityEl.textContent = ending.rarityLabel;
+  rarityEl.className = 'ending-rarity rarity-' + ending.rarity;
+
+  document.getElementById('ending-accent-line').style.background = ending.accentColor;
+
+  document.getElementById('ending-stats').innerHTML = `
+    <div class="ending-stat"><div class="ending-stat-val">${balance}</div><div class="ending-stat-label">Balance Score</div></div>
+    <div class="ending-stat"><div class="ending-stat-val">${state.stress}</div><div class="ending-stat-label">Final Stress</div></div>
+    <div class="ending-stat"><div class="ending-stat-val">${avgTrust}</div><div class="ending-stat-label">Avg Trust</div></div>
+    <div class="ending-stat"><div class="ending-stat-val">${state.honestChoices}</div><div class="ending-stat-label">Honest Calls</div></div>
+    <div class="ending-stat"><div class="ending-stat-val">${state.twistCount}</div><div class="ending-stat-label">Twists Survived</div></div>
+  `;
+  screen.classList.add('show');
+}
+
+function renderFallbackScene() {
+  renderScene({
+    scene: "The Slack notifications are piling up. Someone broke the staging environment. The CEO is asking for 'just a quick call.' Your coffee is cold.",
+    flavor: { type: 'slack', header: '#general', sender: 'CEO_Rajesh', time: 'just now', body: 'Can we jump on a quick Zoom? 5 mins. It\'s important.' },
+    hourLabel: `Hour ${state.currentHour} of 8`,
+    choices: [
+      { id:1, label: 'Accept the Zoom. Prepare your slides.', hint: 'trust +CEO', type: 'political', stateDeltas: { stress: 5, trust: { CEO: 10, Dev: -5 } } },
+      { id:2, label: 'Decline. Send a written update instead.', hint: 'stress -5', type: 'honest', stateDeltas: { stress: -5, trust: { CEO: -5, Design: 5 } } },
+      { id:3, label: 'Send the Loom instead of attending.', hint: 'balanced', type: 'honest', stateDeltas: { stress: -3, trust: { CEO: 2, Design: 4 } } },
+    ]
+  });
+}
+
+// ─── START GAME ───────────────────────────────────────────────
+async function startGame() {
+  document.getElementById('start-screen').style.display = 'none';
+  scenesUntilNextTwist = 3;
+  twistPending = false;
+
+  const incitingIncidents = [
+    "Your PM just quit via Slack. The message was three words: 'Not my circus.' The launch is in 8 hours. You are now the circus.",
+    "The intern pushed directly to production at 5:47 AM. He thought it was staging. You found out because a user screenshot is trending.",
+    "The CEO saw a competitor's tweet and forwarded it to the whole company with 'thoughts?' You are the thoughts. You have 8 hours.",
+  ];
+  const incident = incitingIncidents[state.incitingVariant];
+
+  const loading = document.getElementById('loading');
+  loading.classList.add('active');
+
+  try {
+    const data = await callClaudeAPI(
+      `START NEW GAME. Inciting incident: "${incident}". Generate the opening scene. It's 6 AM. Arpit just woke up to this. This is Scene 1, Hour 1 of 8. Be sharp, funny, and specific to greytHR as an HR SaaS company. Remind the player subtly that balance — not extremes — is the path to the best ending.`
+    );
+    loading.classList.remove('active');
+    updateUI();
+    renderScene(data);
+  } catch (err) {
+    loading.classList.remove('active');
+    renderScene({
+      scene: "It's 6:03 AM. Your phone is already at 47 notifications. The PM's Slack status reads 'OOO - indefinitely.' The intern's commit message says 'fixed stuff.' The launch is in 8 hours. Stay balanced out there.",
+      flavor: { type: 'slack', header: '#launch-day', sender: 'intern_vikram', time: '5:47 AM', body: "hey pushed the new onboarding flow to prod! couldn't get staging to work lol. looks good on my machine 🚀" },
+      hourLabel: 'Hour 1 of 8',
+      choices: [
+        { id:1, label: 'Roll back the deploy immediately.', hint: 'stress +10', type: 'honest', stateDeltas: { stress: 10, trust: { Dev: 15, CEO: -5, Users: 10 } } },
+        { id:2, label: 'Monitor metrics before panicking.', hint: 'balanced', type: 'honest', stateDeltas: { stress: 5, trust: { CEO: 5, Dev: 5 } } },
+        { id:3, label: 'Call an all-hands. Right now. 6 AM.', hint: 'trust -all', type: 'chaotic', stateDeltas: { stress: 15, trust: { CEO: -10, Dev: -15, Design: -10 } } },
+        { id:4, label: 'Email Vikram\'s manager. Paper trail first.', hint: 'political', type: 'political', stateDeltas: { stress: 8, trust: { CEO: 5, Dev: -10, PM: -5 } } },
+      ]
+    });
+  }
+}
+
+function restartGame() {
+  state = {
+    stress: 0,
+    trust: { CEO: 70, PM: 30, Dev: 60, Design: 80, Users: 50 },
+    timeRemaining: 8,
+    currentHour: 1,
+    sceneIndex: 1,
+    decisionHistory: [],
+    honestChoices: 0,
+    politicalChoices: 0,
+    chaoticChoices: 0,
+    twistCount: 0,
+    gameOver: false,
+    incitingVariant: Math.floor(Math.random() * 3),
+  };
+  conversationHistory = [];
+  scenesUntilNextTwist = 3;
+  twistPending = false;
+
+  document.getElementById('ending-screen').className = '';
+  document.getElementById('log-entries').innerHTML = '';
+  document.getElementById('scene-text').innerHTML = '';
+  document.getElementById('flavor-wrap').innerHTML = '';
+  document.getElementById('choices-wrap').innerHTML = '';
+
+  updateUI();
+  startGame();
+}
+</script>
+</body>
+</html>
