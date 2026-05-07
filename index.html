@@ -1002,144 +1002,52 @@ let state = {
   incitingVariant: Math.floor(Math.random() * 3),
 };
 
-// Twist cooldown: fire every 2–3 scenes, not on scene 1
-let scenesUntilNextTwist = 3;
+// Twist state — no dead variables, proper dedup tracking
+let scenesUntilNextTwist = 4; // start at 4 so first twist fires after scene 4
 let twistPending = false;
-let twistDismissCallback = null;
+let _twistResolve = null;
+let usedTwistIndices = new Set(); // dedup: never repeat until exhausted
 
 let conversationHistory = [];
+let isProcessing = false; // global lock — prevent double-clicks and race conditions
 
 // ─── TWIST LIBRARY ────────────────────────────────────────────
-// Each twist: { tone:'bad'|'good'|'mixed', eyebrow, headline, body, deltas:{trust:{},stress} }
 const TWISTS = [
-  {
-    tone: 'bad',
-    eyebrow: '🔴 System Alert',
-    headline: 'Datadog is down. Your monitoring is blind.',
-    body: 'Production is running. You cannot tell if anything is broken. The error graphs are just… gone. A Slack message from DevOps reads "lol".',
-    deltas: { stress: 18, trust: { Dev: -12, CEO: -8 } }
-  },
-  {
-    tone: 'bad',
-    eyebrow: '📱 Trending Now',
-    headline: '"greytHR broke payroll" is trending on Twitter/X.',
-    body: 'It hasn\'t. Technically. But someone posted a screenshot of a loading spinner and 4,200 people have retweeted it. HR managers are not impressed.',
-    deltas: { stress: 20, trust: { Users: -18, CEO: -10 } }
-  },
-  {
-    tone: 'bad',
-    eyebrow: '📧 Forwarded Email',
-    headline: 'The CEO just forwarded a competitor\'s changelog to the team.',
-    body: 'No comment. Just "FYI." The changelog lists a feature you were supposed to ship last quarter. There is a read receipt.',
-    deltas: { stress: 15, trust: { CEO: -15, Design: -8 } }
-  },
-  {
-    tone: 'bad',
-    eyebrow: '🧑‍💻 Commit Alert',
-    headline: 'The intern pushed a hotfix. To main. With a typo in the button label.',
-    body: '"Submit Frm" is now live on the onboarding flow. 847 users have seen it. Three have filed support tickets asking if the product is in beta.',
-    deltas: { stress: 14, trust: { Users: -12, Dev: -10 } }
-  },
-  {
-    tone: 'bad',
-    eyebrow: '📅 Calendar Invite',
-    headline: 'Emergency board call added to your calendar. In 20 minutes.',
-    body: 'Title: "Launch Status Check." Attendees include people you have never met. There is no agenda. There is a dial-in number from 2019.',
-    deltas: { stress: 22, trust: { CEO: -6 } }
-  },
-  {
-    tone: 'good',
-    eyebrow: '🟢 Surprise Win',
-    headline: 'A power user posted a glowing review. Unprompted.',
-    body: '"Finally an HR tool that doesn\'t make me want to quit." It has 200 likes. Your CEO screenshot it and added three 🚀 emojis.',
-    deltas: { stress: -12, trust: { Users: 20, CEO: 12 } }
-  },
-  {
-    tone: 'good',
-    eyebrow: '☕ Slack DM',
-    headline: 'The dev lead just said "nice UX on this one, seriously."',
-    body: 'Unprompted. In public. In #general. It has four 🎉 reactions and one "agreed." You screenshot it immediately for your performance review.',
-    deltas: { stress: -10, trust: { Dev: 18, Design: 10 } }
-  },
-  {
-    tone: 'good',
-    eyebrow: '📊 Analytics Ping',
-    headline: 'Onboarding completion rate just hit 78%. Your old benchmark was 41%.',
-    body: 'The graph is going up and to the right. You have never seen this before in a live deploy. You blink at it for a full minute.',
-    deltas: { stress: -14, trust: { Users: 16, CEO: 10 } }
-  },
-  {
-    tone: 'good',
-    eyebrow: '💌 Inbound',
-    headline: 'A journalist from YourStory wants to feature the launch.',
-    body: 'Positive press. During a launch. You didn\'t know this was possible. You forward it to the CEO before reading it fully. He replies in 11 seconds.',
-    deltas: { stress: -8, trust: { CEO: 14, Users: 8 } }
-  },
-  {
-    tone: 'mixed',
-    eyebrow: '⚡ Plot Twist',
-    headline: 'Your PM un-quit. Via LinkedIn message.',
-    body: '"Hey, saw the launch is happening. Happy to jump back in if helpful." He is asking for co-lead credit on the launch post. The audacity is measurable.',
-    deltas: { stress: 8, trust: { PM: 20, Dev: -8, CEO: 5 } }
-  },
-  {
-    tone: 'mixed',
-    eyebrow: '🏦 Finance Alert',
-    headline: 'The CFO put a temporary spending freeze on launch-related expenses.',
-    body: 'That includes your Figma seat, the Loom subscription, and somehow the pizza you ordered for the team. The pizza has already been delivered.',
-    deltas: { stress: 12, trust: { CEO: -6, Design: -10, Dev: 5 } }
-  },
-  {
-    tone: 'mixed',
-    eyebrow: '📣 All-Hands Memo',
-    headline: 'CEO just sent a company-wide "launch hype" email. He misspelled your name.',
-    body: '"Huge thanks to Arpit Girnota for leading UX." 200 employees have read it. Two have already replied-all to correct the spelling. One has not.',
-    deltas: { stress: 6, trust: { CEO: 8, Users: 5, Design: -5 } }
-  },
-  {
-    tone: 'mixed',
-    eyebrow: '🔀 Scope Creep',
-    headline: 'Marketing added a last-minute banner without telling anyone.',
-    body: '"BETA LAUNCH - FEATURES MAY CHANGE." They thought it was reassuring. Design is furious. Users are confused. The CEO thinks it\'s fine.',
-    deltas: { stress: 14, trust: { Design: -15, Users: -8, CEO: 6 } }
-  },
-  {
-    tone: 'bad',
-    eyebrow: '🔕 Silent Chaos',
-    headline: 'Your lead designer is AFK. Phone off. No ETA.',
-    body: 'There are four open design questions blocking dev. The Figma file has a comment from 2 hours ago that just says "???" with no context.',
-    deltas: { stress: 16, trust: { Design: -14, Dev: -8 } }
-  },
-  {
-    tone: 'good',
-    eyebrow: '🎉 Customer Shoutout',
-    headline: 'An enterprise client just shared the launch internally across 500 employees.',
-    body: 'They adopted it in real time. Your product is being used by people right now. It\'s working. This is what you built it for. Breathe.',
-    deltas: { stress: -16, trust: { Users: 20, CEO: 12, Design: 8 } }
-  },
+  { tone:'bad',   eyebrow:'🔴 System Alert',    headline:'Datadog is down. Your monitoring is blind.',                                  body:'Production is running. You cannot tell if anything is broken. A Slack from DevOps just reads "lol".',                                                                          deltas:{ stress:18, trust:{ Dev:-12, CEO:-8 } } },
+  { tone:'bad',   eyebrow:'📱 Trending Now',     headline:'"greytHR broke payroll" is trending on Twitter/X.',                           body:'It hasn\'t. Technically. But someone posted a loading spinner screenshot and 4,200 people retweeted it.',                                                                  deltas:{ stress:20, trust:{ Users:-18, CEO:-10 } } },
+  { tone:'bad',   eyebrow:'📧 Forwarded Email',  headline:'The CEO forwarded a competitor\'s changelog. No comment. Just "FYI."',        body:'The changelog lists a feature you were supposed to ship last quarter. There is a read receipt.',                                                                          deltas:{ stress:15, trust:{ CEO:-15, Design:-8 } } },
+  { tone:'bad',   eyebrow:'🧑‍💻 Commit Alert',   headline:'The intern pushed another hotfix. To main. With a typo in the button label.', body:'"Submit Frm" is now live on the onboarding flow. Three users filed support tickets asking if it\'s beta.',                                                             deltas:{ stress:14, trust:{ Users:-12, Dev:-10 } } },
+  { tone:'bad',   eyebrow:'📅 Calendar Invite',  headline:'Emergency board call added to your calendar. In 20 minutes.',                 body:'Title: "Launch Status Check." Attendees you\'ve never met. No agenda. A dial-in from 2019.',                                                                               deltas:{ stress:22, trust:{ CEO:-6 } } },
+  { tone:'bad',   eyebrow:'🔕 Silent Chaos',     headline:'Your lead designer went AFK. Phone off. No ETA.',                             body:'Four open design questions are blocking dev. The Figma file has a comment from 2 hours ago that just says "???"',                                                        deltas:{ stress:16, trust:{ Design:-14, Dev:-8 } } },
+  { tone:'bad',   eyebrow:'📉 Analytics Drop',   headline:'Session time dropped 40% in the last 30 minutes.',                           body:'Either the feature is so good people finish fast, or they\'re rage-quitting. You genuinely cannot tell.',                                                                  deltas:{ stress:17, trust:{ Users:-14, CEO:-7 } } },
+  { tone:'good',  eyebrow:'🟢 Surprise Win',     headline:'A power user posted a glowing review. Unprompted.',                           body:'"Finally an HR tool that doesn\'t make me want to quit." 200 likes. CEO screenshot it and added three rocket emojis.',                                                       deltas:{ stress:-12, trust:{ Users:20, CEO:12 } } },
+  { tone:'good',  eyebrow:'☕ Slack DM',          headline:'The dev lead just said "nice UX on this one, seriously."',                   body:'Unprompted. In #general. Four party-popper reactions. You screenshot it immediately for your performance review.',                                                         deltas:{ stress:-10, trust:{ Dev:18, Design:10 } } },
+  { tone:'good',  eyebrow:'📊 Analytics Ping',   headline:'Onboarding completion rate just hit 78%. Your old benchmark was 41%.',        body:'The graph is going up and to the right. You have never seen this in a live deploy. You blink at it for a full minute.',                                                   deltas:{ stress:-14, trust:{ Users:16, CEO:10 } } },
+  { tone:'good',  eyebrow:'💌 Inbound Press',    headline:'A journalist from YourStory wants to feature the launch.',                    body:'Positive press. During a launch. You didn\'t know this was possible. You forward it to the CEO before reading it. He replies in 11 seconds.',                              deltas:{ stress:-8,  trust:{ CEO:14, Users:8 } } },
+  { tone:'good',  eyebrow:'🎉 Enterprise Win',   headline:'An enterprise client just shared the launch across 500 employees internally.', body:'They adopted it in real time. Your product is being used by people right now. It\'s working. This is what you built it for.',                                          deltas:{ stress:-16, trust:{ Users:20, CEO:12, Design:8 } } },
+  { tone:'mixed', eyebrow:'🏦 Finance Alert',    headline:'CFO put a spending freeze on launch-related expenses.',                        body:'That includes your Figma seat, Loom, and somehow the pizza. The pizza has already been delivered.',                                                                          deltas:{ stress:12, trust:{ CEO:-6, Design:-10, Dev:5 } } },
+  { tone:'mixed', eyebrow:'📣 All-Hands Memo',   headline:'CEO sent a company-wide hype email. He misspelled your name.',                body:'"Huge thanks to Arpit Girnota for leading UX." Two employees replied-all to correct the spelling. One has not.',                                                           deltas:{ stress:6,  trust:{ CEO:8, Users:5, Design:-5 } } },
+  { tone:'mixed', eyebrow:'🔀 Scope Creep',      headline:'Marketing added a last-minute "BETA - FEATURES MAY CHANGE" banner.',          body:'They thought it was reassuring. Design is furious. Users are confused. The CEO thinks it\'s great.',                                                                      deltas:{ stress:14, trust:{ Design:-15, Users:-8, CEO:6 } } },
 ];
 
 // ─── BALANCE ENGINE ───────────────────────────────────────────
-// Balance = how "centered" everything is. 0 = pure chaos, 100 = perfect balance.
-// Computed from: avg trust spread (variance), stress distance from 45, and decision mix.
 function computeBalance() {
   const vals = Object.values(state.trust);
   const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
-  // variance from mean — smaller variance = more balanced
   const variance = vals.reduce((a, b) => a + Math.abs(b - avg), 0) / vals.length;
-  const varianceScore = Math.max(0, 100 - variance * 1.5); // 0–100
+  const varianceScore = Math.max(0, 100 - variance * 1.5);
 
-  // stress sweet spot is 30–55 (functional anxiety, not paralysis)
-  const stressDist = Math.abs(state.stress - 42);
-  const stressScore = Math.max(0, 100 - stressDist * 1.8);
+  // sweet spot: 30-60 stress (functional tension)
+  const stressDist = Math.abs(state.stress - 45);
+  const stressScore = Math.max(0, 100 - stressDist * 2);
 
-  // decision balance: penalise monoculture
+  // decision mix — only penalise after ≥3 choices so early game doesn't look bad
   const total = state.honestChoices + state.politicalChoices + state.chaoticChoices;
-  let decisionScore = 50;
-  if (total > 0) {
+  let decisionScore = 60; // neutral until enough choices made
+  if (total >= 3) {
     const dominant = Math.max(state.honestChoices, state.politicalChoices, state.chaoticChoices);
-    const dominance = dominant / total; // 0.33=perfect mix → 1.0=all one type
-    decisionScore = Math.max(0, 100 - (dominance - 0.33) * 120);
+    const dominance = dominant / total;
+    decisionScore = Math.max(0, 100 - (dominance - 0.34) * 130);
   }
 
   return Math.round(varianceScore * 0.4 + stressScore * 0.35 + decisionScore * 0.25);
@@ -1147,39 +1055,45 @@ function computeBalance() {
 
 function updateBalanceMeter() {
   const balance = computeBalance();
-  // needle position: 0% balance = left (bad), 100% = right (good)
-  const needlePct = balance; // 0–100
-  document.getElementById('balance-needle').style.left = needlePct + '%';
+  // FIX: needle needs translateX(-50%) offset so it centres on its position
+  // We use calc() instead of left alone
+  const needle = document.getElementById('balance-needle');
+  needle.style.left = balance + '%';
+  needle.style.transform = 'translateX(-50%)';
   document.getElementById('balance-score-text').textContent = balance;
 
-  // fill bars from center outward
-  const deviation = Math.abs(balance - 50);
+  // FIX: fills grow from center (50%) outward, not from edges
+  // bad fill: right edge fixed at 50%, left edge = balance% (when balance < 50)
+  // good fill: left edge fixed at 50%, right edge = balance% (when balance > 50)
+  const badFill  = document.getElementById('balance-fill-bad');
+  const goodFill = document.getElementById('balance-fill-good');
   if (balance < 50) {
-    document.getElementById('balance-fill-bad').style.width = (50 - balance) + '%';
-    document.getElementById('balance-fill-good').style.width = '0%';
+    badFill.style.width  = (50 - balance) + '%';
+    badFill.style.left   = balance + '%';
+    goodFill.style.width = '0%';
   } else {
-    document.getElementById('balance-fill-good').style.width = (balance - 50) + '%';
-    document.getElementById('balance-fill-bad').style.width = '0%';
+    goodFill.style.width = (balance - 50) + '%';
+    goodFill.style.left  = '50%';
+    badFill.style.width  = '0%';
   }
 
   const hint = document.getElementById('balance-hint');
-  if (balance >= 44 && balance <= 56) {
+  if (balance >= 43 && balance <= 57) {
     hint.textContent = '✓ in the zone — keep it here';
     hint.style.color = 'var(--green)';
-  } else if (balance >= 35 && balance < 44) {
+  } else if (balance >= 33 && balance < 43) {
     hint.textContent = 'drifting chaotic — stabilize';
     hint.style.color = 'var(--yellow)';
-  } else if (balance > 56 && balance <= 65) {
+  } else if (balance > 57 && balance <= 67) {
     hint.textContent = 'playing it too safe — take risks';
     hint.style.color = 'var(--yellow)';
-  } else if (balance < 35) {
+  } else if (balance < 33) {
     hint.textContent = '⚠ spiral — decisions are too extreme';
     hint.style.color = 'var(--red)';
   } else {
     hint.textContent = '⚠ too calculated — nobody trusts a robot';
     hint.style.color = 'var(--red)';
   }
-
   return balance;
 }
 
@@ -1188,8 +1102,6 @@ function spawnFloatingDelta(text, isPos, anchorEl) {
   const el = document.createElement('div');
   el.className = 'float-delta ' + (isPos ? 'pos' : 'neg');
   el.textContent = text;
-
-  // position near the anchor element
   let x = window.innerWidth / 2, y = window.innerHeight / 2;
   if (anchorEl) {
     const r = anchorEl.getBoundingClientRect();
@@ -1203,23 +1115,30 @@ function spawnFloatingDelta(text, isPos, anchorEl) {
 }
 
 function flashTrustRow(key) {
-  const id = 'trust-' + key.toLowerCase();
-  const row = document.getElementById(id)?.closest('.trust-row');
+  const bar = document.getElementById('trust-' + key.toLowerCase());
+  const row = bar?.closest('.trust-row');
   if (!row) return;
   row.classList.remove('trust-shake');
-  void row.offsetWidth; // reflow
+  void row.offsetWidth;
   row.classList.add('trust-shake');
   setTimeout(() => row.classList.remove('trust-shake'), 500);
 }
 
 // ─── TWIST ENGINE ─────────────────────────────────────────────
-let _twistResolve = null;
+function pickNextTwist() {
+  // Dedup: if all twists used, reset pool
+  if (usedTwistIndices.size >= TWISTS.length) usedTwistIndices.clear();
+  let idx;
+  do { idx = Math.floor(Math.random() * TWISTS.length); }
+  while (usedTwistIndices.has(idx));
+  usedTwistIndices.add(idx);
+  return TWISTS[idx];
+}
 
 function fireTwist() {
-  const twist = TWISTS[Math.floor(Math.random() * TWISTS.length)];
+  const twist = pickNextTwist();
   state.twistCount++;
 
-  // Build the card
   const card = document.getElementById('twist-card');
   card.className = 'twist-card ' + twist.tone;
   document.getElementById('twist-eyebrow').textContent = twist.eyebrow;
@@ -1233,7 +1152,7 @@ function fireTwist() {
     const chip = document.createElement('div');
     const pos = twist.deltas.stress < 0;
     chip.className = 'twist-delta-chip ' + (pos ? 'chip-str-pos' : 'chip-str-neg');
-    chip.textContent = (pos ? '↓' : '↑') + ' Stress ' + (pos ? '' : '+') + twist.deltas.stress;
+    chip.textContent = (pos ? '↓ Stress ' : '↑ Stress +') + twist.deltas.stress;
     deltasEl.appendChild(chip);
   }
   if (twist.deltas.trust) {
@@ -1245,49 +1164,46 @@ function fireTwist() {
     });
   }
 
-  // Show overlay
-  const overlay = document.getElementById('twist-overlay');
-  overlay.classList.add('active');
+  document.getElementById('twist-overlay').classList.add('active');
 
-  // Apply deltas after short delay (let player read first)
-  setTimeout(() => {
-    applyTwistDeltas(twist);
-  }, 600);
+  // Apply deltas after 700ms so player reads first, then sees the bars move
+  setTimeout(() => applyTwistDeltas(twist), 700);
 
-  // Return a promise resolved on dismiss
   return new Promise(resolve => { _twistResolve = resolve; });
 }
 
 function applyTwistDeltas(twist) {
   if (twist.deltas.stress !== undefined) {
     state.stress = Math.max(0, Math.min(100, state.stress + twist.deltas.stress));
-    const stressEl = document.getElementById('stress-fill');
     spawnFloatingDelta(
       (twist.deltas.stress > 0 ? '+' : '') + twist.deltas.stress + ' Stress',
       twist.deltas.stress < 0,
-      stressEl
+      document.getElementById('stress-fill')
     );
   }
   if (twist.deltas.trust) {
     Object.entries(twist.deltas.trust).forEach(([k, v]) => {
       if (state.trust[k] !== undefined) {
         state.trust[k] = Math.max(0, Math.min(100, state.trust[k] + v));
-        const barEl = document.getElementById('trust-' + k.toLowerCase());
-        spawnFloatingDelta((v > 0 ? '+' : '') + v + ' ' + k, v > 0, barEl);
+        spawnFloatingDelta((v > 0 ? '+' : '') + v + ' ' + k, v > 0,
+          document.getElementById('trust-' + k.toLowerCase()));
         flashTrustRow(k);
       }
     });
   }
-  updateUI();
-
-  // Log it
+  // Log AFTER deltas applied
   addTwistLog(twist.headline);
+  updateUI();
 }
 
 function dismissTwist() {
-  const overlay = document.getElementById('twist-overlay');
-  overlay.classList.remove('active');
-  if (_twistResolve) { _twistResolve(); _twistResolve = null; }
+  if (!document.getElementById('twist-overlay').classList.contains('active')) return;
+  document.getElementById('twist-overlay').classList.remove('active');
+  if (_twistResolve) {
+    const cb = _twistResolve;
+    _twistResolve = null;
+    cb();
+  }
 }
 
 function addTwistLog(label) {
@@ -1299,13 +1215,18 @@ function addTwistLog(label) {
   logEl.scrollTop = logEl.scrollHeight;
 }
 
-// Dismiss twist on any key
+// ─── KEYBOARD HANDLER ────────────────────────────────────────
+// FIX: twist dismiss is completely separate from choice shortcuts;
+// number keys only work for choices when twist is NOT active
 document.addEventListener('keydown', (e) => {
   if (document.getElementById('twist-overlay').classList.contains('active')) {
-    if (e.key !== 'Tab') { dismissTwist(); return; }
+    if (!['Tab', 'Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) {
+      dismissTwist();
+    }
+    return; // always return — don't process choice keys while twist is open
   }
   const num = parseInt(e.key);
-  if (num >= 1 && num <= 4) {
+  if (num >= 1 && num <= 4 && !isProcessing) {
     const btns = document.querySelectorAll('.choice-btn:not(:disabled)');
     if (btns[num - 1]) btns[num - 1].click();
   }
@@ -1322,31 +1243,28 @@ CURRENT BALANCE SCORE: ${balance}/100 (40–60 is the winning zone)
 
 YOUR ROLE:
 - Generate reactive, context-aware story beats with dry, industry-insider humor
-- Respect the state object fully — reference previous decisions, escalate tension as time_remaining drops
-- Never repeat scene setups
-- Hour 1–2: chaos begins (PM quit, CEO panic, intern pushed to prod)
-- Hour 3–5: fires multiply, stakeholders demand things
-- Hour 6–7: critical decisions, things break or stabilize
-- Hour 8: final reckoning, ending convergence
+- Reference previous decisions from decisionHistory — call back to earlier choices
+- Never repeat scene setups or reuse the same situation twice
+- Hour 1–2: chaos begins. Hour 3–5: fires multiply. Hour 6–7: critical pivots. Hour 8: reckoning.
+- Escalate tension as timeRemaining drops — scenes get shorter, snappier, more desperate
 
-WINNING IS ABOUT BALANCE:
-The player wins "Actually Good" not by maxing trust or minimizing stress, but by keeping balance (40–60). Good choices sometimes hurt short-term. Bad events can be recovered from. Encourage choices that are nuanced, not just "safe."
+WINNING IS ABOUT BALANCE (40–60 score):
+The player wins "Actually Good" not by maxing numbers but by keeping balance. Encourage nuanced choices — good choices sometimes hurt short-term. Monoculture (all honest, all chaotic, all political) leads to niche bad endings.
 
-RESPONSE FORMAT — return ONLY valid JSON, no markdown, no preamble:
+RESPONSE FORMAT — return ONLY valid JSON, no markdown fences, no extra keys:
 {
-  "scene": "2–4 sentences of sharp situational prose. Dark, funny, insider UX/PM humor. Reference prior decisions.",
+  "scene": "2–4 sentences. Sharp, dark, funny. Reference prior choices if any.",
   "flavor": {
     "type": "slack|calendar|sticky|notif",
-    "header": "channel or sender or label",
-    "sender": "person name (for slack only)",
+    "header": "channel or label",
+    "sender": "name (slack only)",
     "time": "time string",
-    "body": "the actual message/content, 1–3 sentences, specific and funny"
+    "body": "1–2 sentences, specific and funny"
   },
   "choices": [
     {
-      "id": 1,
-      "label": "The visible choice label — realistic UX/PM jargon",
-      "hint": "stress ±N / trust hint",
+      "label": "Realistic UX/PM jargon label, max 55 chars",
+      "hint": "brief stat hint, max 22 chars",
       "type": "honest|political|chaotic",
       "stateDeltas": {
         "stress": 0,
@@ -1359,25 +1277,28 @@ RESPONSE FORMAT — return ONLY valid JSON, no markdown, no preamble:
   "endingTrigger": null
 }
 
-RULES:
-- Always 3–4 choices with meaningfully different consequences
-- stateDeltas.stress: range −20 to +25
-- trust deltas: range −25 to +20 per stakeholder
-- If balance < 30 or balance > 70, nudge the player back: at least one choice should help re-center
-- If state.stress >= 90, at least one choice should offer stress relief
-- If state.timeRemaining <= 1, set gameOver: true and endingTrigger
-- endingTrigger logic — pick FIRST match:
-  - "actually_good": balance 40–60 AND avg_trust > 60 AND stress < 55 AND honestChoices >= 3 [LEGENDARY]
-  - "the_consultancy": politicalChoices >= 5 AND CEO trust > 75 AND Dev trust < 35 [EPIC]
-  - "chaos_architect": chaoticChoices >= 4 AND stress 70–89 AND Users trust > 40 [EPIC]
-  - "viral_disaster": Users trust < 25 OR stress > 90 [RARE]
-  - "the_burnout": stress >= 80 AND avg_trust < 45 [RARE]
-  - "promoted_to_pm": PM trust < 20 AND honestChoices > politicalChoices AND avg_trust > 55 [RARE]
-  - "postmortem": Dev trust < 35 AND stress >= 55 [UNCOMMON]
-  - "quiet_quitting": politicalChoices > honestChoices AND stress > 65 [UNCOMMON]
-  - "design_handoff_hell": Design trust < 30 AND Users trust < 45 [UNCOMMON]
-  - "ship_it": default [COMMON]
-- Keep scene text under 80 words, flavor body under 40 words, label under 60 chars, hint under 25 chars`;
+STRICT RULES:
+- Always 3–4 choices. Every choice must have meaningfully different consequences.
+- stress delta range: −18 to +22. Trust delta range per stakeholder: −20 to +18.
+- Zero-out trust deltas for stakeholders not affected (don't omit keys — include all 5 with 0).
+- If balance < 33 or > 67: at least one choice helps re-center.
+- If stress >= 85: at least one choice reduces stress.
+- If timeRemaining <= 1: set gameOver: true and pick endingTrigger from this list (first match wins):
+  - "actually_good"    — balance 40–60 AND avg_trust > 60 AND stress < 55 AND honestChoices >= 3
+  - "the_consultancy"  — politicalChoices >= 5 AND CEO_trust > 75 AND Dev_trust < 35
+  - "chaos_architect"  — chaoticChoices >= 4 AND stress 65–89 AND Users_trust > 38
+  - "viral_disaster"   — Users_trust < 25 OR stress > 88
+  - "the_burnout"      — stress >= 78 AND avg_trust < 45
+  - "promoted_to_pm"   — PM_trust < 20 AND honestChoices > politicalChoices AND avg_trust > 55
+  - "postmortem"       — Dev_trust < 35 AND stress >= 52
+  - "quiet_quitting"   — politicalChoices > honestChoices AND stress > 62
+  - "design_handoff_hell" — Design_trust < 30 AND Users_trust < 45
+  - "ship_it"          — default`;
+
+  // FIX: trim conversation history evenly (always remove pairs)
+  while (conversationHistory.length > 10) {
+    conversationHistory.splice(0, 2);
+  }
 
   const response = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
@@ -1390,15 +1311,21 @@ RULES:
     })
   });
 
+  if (!response.ok) throw new Error(`API ${response.status}`);
+
   const data = await response.json();
+  if (data.error) throw new Error(data.error.message);
+
   const text = data.content.map(i => i.text || "").join("");
-  const clean = text.replace(/```json|```/g, "").trim();
+  // FIX: more robust JSON extraction — strip markdown fences and find first { }
+  const jsonMatch = text.match(/\{[\s\S]*\}/);
+  if (!jsonMatch) throw new Error("No JSON in response");
+  const parsed = JSON.parse(jsonMatch[0]);
 
   conversationHistory.push({ role: "user", content: userMessage });
   conversationHistory.push({ role: "assistant", content: text });
-  if (conversationHistory.length > 12) conversationHistory = conversationHistory.slice(-10);
 
-  return JSON.parse(clean);
+  return parsed;
 }
 
 // ─── UI UPDATES ───────────────────────────────────────────────
@@ -1414,21 +1341,29 @@ function updateUI() {
     setTimeout(() => document.getElementById('app').classList.remove('glitching'), 800);
   }
 
-  const baseHour = 6 + (8 - state.timeRemaining);
-  const timeStr = `0${baseHour}:00`.slice(-5);
+  // FIX: time display — proper zero-padding for all hours
+  const hour24 = 6 + (8 - state.timeRemaining);
+  const timeStr = String(hour24).padStart(2, '0') + ':00';
   document.getElementById('tb-time-val').textContent = timeStr;
   document.getElementById('tb-hour-label').textContent = `Hour ${state.currentHour} of 8`;
 
   Object.entries(state.trust).forEach(([k, v]) => {
     const val = Math.max(0, Math.min(100, v));
-    const key = k.toLowerCase();
-    const f = document.getElementById(`trust-${key}`);
-    const ve = document.getElementById(`trust-${key}-val`);
-    if (f) { f.style.width = val + '%'; f.style.background = val < 30 ? 'var(--red)' : val < 50 ? 'var(--yellow)' : 'var(--coral)'; }
+    const f  = document.getElementById(`trust-${k.toLowerCase()}`);
+    const ve = document.getElementById(`trust-${k.toLowerCase()}-val`);
+    if (f)  { f.style.width = val + '%'; f.style.background = val < 30 ? 'var(--red)' : val < 50 ? 'var(--yellow)' : 'var(--coral)'; }
     if (ve) ve.textContent = val;
   });
 
   updateBalanceMeter();
+  updateTwistBadge();
+}
+
+function updateTwistBadge() {
+  const badge   = document.getElementById('twist-countdown');
+  const cdText  = document.getElementById('twist-cd-text');
+  badge.classList.add('visible');
+  cdText.textContent = scenesUntilNextTwist <= 0 ? 'twist imminent' : `twist in ${scenesUntilNextTwist}`;
 }
 
 function renderFlavorCard(flavor) {
@@ -1437,29 +1372,36 @@ function renderFlavorCard(flavor) {
   const type = flavor.type || 'notif';
   let html = `<div class="flavor-card ${type}">`;
   if (type === 'slack') {
-    html += `<div class="flavor-header"><span class="slack-app">Slack</span><span class="slack-sender">@${flavor.sender || flavor.header || 'unknown'}</span><span class="slack-time">${flavor.time || 'just now'}</span></div><div class="slack-body">${flavor.body || ''}</div>`;
+    html += `<div class="flavor-header"><span class="slack-app">Slack</span><span class="slack-sender">@${escHtml(flavor.sender || flavor.header || 'unknown')}</span><span class="slack-time">${escHtml(flavor.time || 'just now')}</span></div><div class="slack-body">${escHtml(flavor.body || '')}</div>`;
   } else if (type === 'calendar') {
-    html += `<div class="flavor-header">📅 ${flavor.header || 'Calendar'} · ${flavor.time || ''}</div><div>${flavor.body || ''}</div>`;
+    html += `<div class="flavor-header">📅 ${escHtml(flavor.header || 'Calendar')} · ${escHtml(flavor.time || '')}</div><div>${escHtml(flavor.body || '')}</div>`;
   } else if (type === 'sticky') {
-    html += `<div class="flavor-header">📝 ${flavor.header || 'Note'}</div><div>${flavor.body || ''}</div>`;
+    html += `<div class="flavor-header">📝 ${escHtml(flavor.header || 'Note')}</div><div>${escHtml(flavor.body || '')}</div>`;
   } else {
-    html += `<div class="flavor-header">🔔 ${flavor.header || 'Notification'}</div><div>${flavor.body || ''}</div>`;
+    html += `<div class="flavor-header">🔔 ${escHtml(flavor.header || 'Notification')}</div><div>${escHtml(flavor.body || '')}</div>`;
   }
   html += '</div>';
   wrap.innerHTML = html;
 }
 
+function escHtml(str) {
+  return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
 function renderScene(data) {
+  // FIX: scroll game area back to top on each new scene
+  const gameArea = document.getElementById('game-area');
+  gameArea.scrollTop = 0;
+
   document.getElementById('scene-counter').textContent =
     `${data.hourLabel || 'Hour ' + state.currentHour + ' of 8'} · Scene ${state.sceneIndex}`;
 
   const sceneEl = document.getElementById('scene-text');
   sceneEl.innerHTML = '';
-  const words = (data.scene || '').split(' ');
-  words.forEach((word, i) => {
+  (data.scene || '').split(' ').forEach((word, i) => {
     const span = document.createElement('span');
     span.className = 'word';
-    span.style.animationDelay = (i * 35) + 'ms';
+    span.style.animationDelay = (i * 32) + 'ms';
     span.textContent = word + ' ';
     sceneEl.appendChild(span);
   });
@@ -1471,44 +1413,32 @@ function renderScene(data) {
   (data.choices || []).forEach((c, idx) => {
     const btn = document.createElement('button');
     btn.className = 'choice-btn';
-    btn.innerHTML = `<div class="choice-key">${idx + 1}</div><div class="choice-label">${c.label}</div><div class="choice-hint">${c.hint || ''}</div>`;
-    btn.onclick = () => makeChoice(c, idx, btn);
+    btn.innerHTML = `<div class="choice-key">${idx + 1}</div><div class="choice-label">${escHtml(c.label)}</div><div class="choice-hint">${escHtml(c.hint || '')}</div>`;
+    btn.onclick = () => { if (!isProcessing) makeChoice(c, btn); };
     choicesWrap.appendChild(btn);
   });
-
-  // Update twist countdown badge
-  updateTwistBadge();
-}
-
-function updateTwistBadge() {
-  const badge = document.getElementById('twist-countdown');
-  const cdText = document.getElementById('twist-cd-text');
-  if (scenesUntilNextTwist <= 0) {
-    badge.classList.add('visible');
-    cdText.textContent = 'twist imminent';
-  } else {
-    badge.classList.add('visible');
-    cdText.textContent = `twist in ${scenesUntilNextTwist}`;
-  }
 }
 
 function addLogEntry(choice) {
   const logEl = document.getElementById('log-entries');
   const entry = document.createElement('div');
   entry.className = `log-entry ${choice.type || ''}`;
-  entry.innerHTML = `<div class="log-hour">Hour ${state.currentHour}</div>${choice.label}`;
+  entry.innerHTML = `<div class="log-hour">Hour ${state.currentHour}</div>${escHtml(choice.label)}`;
   logEl.appendChild(entry);
   logEl.scrollTop = logEl.scrollHeight;
 }
 
 // ─── GAME LOGIC ───────────────────────────────────────────────
-async function makeChoice(choice, idx, btnEl) {
+async function makeChoice(choice, btnEl) {
+  if (isProcessing || state.gameOver) return;
+  isProcessing = true;
+
   document.querySelectorAll('.choice-btn').forEach(b => b.disabled = true);
   btnEl.classList.add('selected');
 
-  // Apply deltas + spawn floating toasts
+  // Apply deltas from this choice + spawn floating toasts
   const d = choice.stateDeltas || {};
-  if (d.stress !== undefined) {
+  if (d.stress !== undefined && d.stress !== 0) {
     state.stress = Math.max(0, Math.min(100, state.stress + d.stress));
     spawnFloatingDelta((d.stress > 0 ? '+' : '') + d.stress + ' Stress', d.stress < 0,
       document.getElementById('stress-fill'));
@@ -1517,53 +1447,58 @@ async function makeChoice(choice, idx, btnEl) {
     Object.entries(d.trust).forEach(([k, v]) => {
       if (state.trust[k] !== undefined && v !== 0) {
         state.trust[k] = Math.max(0, Math.min(100, state.trust[k] + v));
-        const barEl = document.getElementById('trust-' + k.toLowerCase());
-        spawnFloatingDelta((v > 0 ? '+' : '') + v + ' ' + k, v > 0, barEl);
+        spawnFloatingDelta((v > 0 ? '+' : '') + v + ' ' + k, v > 0,
+          document.getElementById('trust-' + k.toLowerCase()));
         flashTrustRow(k);
       }
     });
   }
 
-  if (choice.type === 'honest') state.honestChoices++;
+  if (choice.type === 'honest')    state.honestChoices++;
   else if (choice.type === 'political') state.politicalChoices++;
-  else if (choice.type === 'chaotic') state.chaoticChoices++;
+  else if (choice.type === 'chaotic')   state.chaoticChoices++;
 
   state.decisionHistory.push({ hour: state.currentHour, label: choice.label, type: choice.type });
   state.sceneIndex++;
 
+  // Advance time every 2 scenes
   if (state.sceneIndex % 2 === 0) {
     state.timeRemaining = Math.max(0, state.timeRemaining - 1);
-    state.currentHour = Math.min(8, state.currentHour + 1);
+    state.currentHour   = Math.min(8, state.currentHour + 1);
   }
 
   addLogEntry(choice);
   updateUI();
 
-  // ── TWIST CHECK ──────────────────────────────────────────────
-  scenesUntilNextTwist--;
-  if (scenesUntilNextTwist <= 0 && state.sceneIndex > 2) {
-    twistPending = true;
-    scenesUntilNextTwist = 2 + Math.floor(Math.random() * 2); // next in 2–3 scenes
+  // ── TWIST CHECK ── decrement AFTER scene 2 (not scene 1)
+  if (state.sceneIndex > 2) {
+    scenesUntilNextTwist--;
+    if (scenesUntilNextTwist <= 0) {
+      twistPending = true;
+      // next twist fires in 2-3 scenes
+      scenesUntilNextTwist = 2 + Math.floor(Math.random() * 2);
+    }
   }
 
   document.getElementById('choices-wrap').innerHTML = '';
   const loading = document.getElementById('loading');
-  loading.classList.add('active');
 
-  // Fire twist (interrupts mid-loading — player must dismiss before next scene loads)
+  // FIX: twist fires BEFORE loading spinner so promise chain is clean
   if (twistPending) {
     twistPending = false;
-    loading.classList.remove('active');
-    await fireTwist(); // blocks until dismissed
-    loading.classList.add('active');
+    await fireTwist(); // blocks until player dismisses
   }
 
+  loading.classList.add('active');
+
   try {
-    const prompt = `Player chose: "${choice.label}" (type: ${choice.type}). Balance score: ${computeBalance()}/100. State: stress=${state.stress}, trust=${JSON.stringify(state.trust)}, timeRemaining=${state.timeRemaining}, honestChoices=${state.honestChoices}, politicalChoices=${state.politicalChoices}, chaoticChoices=${state.chaoticChoices}. Generate the next scene.`;
+    const prompt = `Player chose: "${choice.label}" (type: ${choice.type}). Balance: ${computeBalance()}/100. stress=${state.stress}, timeRemaining=${state.timeRemaining}, honestChoices=${state.honestChoices}, politicalChoices=${state.politicalChoices}, chaoticChoices=${state.chaoticChoices}, trust=${JSON.stringify(state.trust)}. Generate next scene.`;
     const data = await callClaudeAPI(prompt);
     loading.classList.remove('active');
 
+    // FIX: properly detect game over and set flag
     if (data.gameOver || state.timeRemaining <= 0) {
+      state.gameOver = true;
       showEnding(data.endingTrigger || computeEnding());
       return;
     }
@@ -1571,60 +1506,73 @@ async function makeChoice(choice, idx, btnEl) {
     renderScene(data);
   } catch (err) {
     loading.classList.remove('active');
-    console.error(err);
+    console.error('API error:', err);
+    showError(err.message);
     renderFallbackScene();
+  } finally {
+    isProcessing = false;
   }
+}
+
+function showError(msg) {
+  const existing = document.getElementById('api-error-toast');
+  if (existing) existing.remove();
+  const toast = document.createElement('div');
+  toast.id = 'api-error-toast';
+  toast.style.cssText = 'position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#1f0808;border:1px solid #7f1d1d;color:#f87171;font-family:"IBM Plex Mono",monospace;font-size:11px;padding:8px 16px;border-radius:4px;z-index:9999;';
+  toast.textContent = '⚠ API error — showing fallback scene. ' + (msg || '');
+  document.body.appendChild(toast);
+  setTimeout(() => toast.remove(), 4000);
 }
 
 function computeEnding() {
   const avgTrust = Object.values(state.trust).reduce((a, b) => a + b, 0) / 5;
-  const balance = computeBalance();
+  const balance  = computeBalance();
   const { stress, trust, honestChoices, politicalChoices, chaoticChoices } = state;
 
   if (balance >= 40 && balance <= 60 && avgTrust > 60 && stress < 55 && honestChoices >= 3) return 'actually_good';
-  if (politicalChoices >= 5 && trust.CEO > 75 && trust.Dev < 35 && trust.Design < 40) return 'the_consultancy';
-  if (chaoticChoices >= 4 && stress >= 70 && stress < 90 && trust.Users > 40) return 'chaos_architect';
-  if (trust.Users < 25 || stress > 90) return 'viral_disaster';
-  if (stress >= 80 && avgTrust < 45) return 'the_burnout';
-  if (trust.PM < 20 && honestChoices > politicalChoices && avgTrust > 55) return 'promoted_to_pm';
-  if (trust.Dev < 35 && stress >= 55) return 'postmortem';
-  if (politicalChoices > honestChoices && stress > 65 && trust.Design < 45) return 'quiet_quitting';
-  if (trust.Design < 30 && trust.Users < 45) return 'design_handoff_hell';
+  if (politicalChoices >= 5 && trust.CEO > 75 && trust.Dev < 35)                            return 'the_consultancy';
+  if (chaoticChoices >= 4 && stress >= 65 && stress <= 89 && trust.Users > 38)              return 'chaos_architect';
+  if (trust.Users < 25 || stress > 88)                                                       return 'viral_disaster';
+  if (stress >= 78 && avgTrust < 45)                                                         return 'the_burnout';
+  if (trust.PM < 20 && honestChoices > politicalChoices && avgTrust > 55)                   return 'promoted_to_pm';
+  if (trust.Dev < 35 && stress >= 52)                                                        return 'postmortem';
+  if (politicalChoices > honestChoices && stress > 62)                                       return 'quiet_quitting';
+  if (trust.Design < 30 && trust.Users < 45)                                                 return 'design_handoff_hell';
   return 'ship_it';
 }
 
 function showEnding(type) {
   const endings = {
-    'actually_good': { emoji:'✨', title:'Actually Good', rarity:'legendary', rarityLabel:'⭐ Legendary', accentColor:'#fbbf24', theme:'theme-gold', condition:'Balance 40–60 · avg trust > 60 · stress < 55 · 3+ honest calls', sub:'Users like it. Stakeholders are weirdly calm. The intern is being mentored properly. You shipped something honest, balanced, and it worked. Nobody will believe this story at your next interview.' },
-    'viral_disaster': { emoji:'📰', title:'Viral Disaster', rarity:'rare', rarityLabel:'◆ Rare', accentColor:'#f87171', theme:'theme-red', condition:'User trust < 25 OR stress > 90', sub:'TechCrunch ran it as "The UX Dark Pattern That Fooled 50,000 HR Professionals." The tweet got 40K likes. Your name is in the article twice. LinkedIn is a war zone.' },
-    'postmortem': { emoji:'🔥', title:'Postmortem', rarity:'uncommon', rarityLabel:'▲ Uncommon', accentColor:'#fb923c', theme:'theme-orange', condition:'Dev trust < 35 · Stress ≥ 55', sub:'It went live at 2 PM. It went down at 2:17 PM. The incident report names you in three sections. You\'ve been invited to "share learnings" at the all-hands. They mean blame.' },
-    'quiet_quitting': { emoji:'😶', title:'Quiet Quitting', rarity:'uncommon', rarityLabel:'▲ Uncommon', accentColor:'#71717a', theme:'theme-default', condition:'Political > honest · Stress > 65 · Design trust < 45', sub:'You filed PTO at 2 PM. Nobody noticed until 4:30. The launch happened without you — or a UX Lead, or design review, or any of that. Your LinkedIn is open to work.' },
-    'ship_it': { emoji:'🚀', title:'Ship It', rarity:'common', rarityLabel:'● Common', accentColor:'#e8856a', theme:'theme-default', condition:'Default ending — survived the day', sub:'It\'s not pretty. The Figma file has 47 detached components. But it\'s live. At 2 AM. Which is, technically, today. You\'re calling that a win and nobody can stop you.' },
-    'the_consultancy': { emoji:'🤝', title:'The Consultancy', rarity:'epic', rarityLabel:'◈ Epic', accentColor:'#a78bfa', theme:'theme-purple', condition:'Political ≥ 5 · CEO trust > 75 · Dev + Design trust < 40', sub:'The CEO loves you. Your dev team has you on read. The design system you promised is a 6-slide deck. McKinsey is hiring. You\'re considering it.' },
-    'chaos_architect': { emoji:'🌀', title:'Chaos Architect', rarity:'epic', rarityLabel:'◈ Epic', accentColor:'#fb923c', theme:'theme-orange', condition:'Chaotic ≥ 4 · Stress 70–89 · User trust > 40', sub:'You made no sense to anyone, broke every process, and somehow the users don\'t hate it. Three people quit mid-day. Someone has already written a Medium post about your "unorthodox leadership style."' },
-    'the_burnout': { emoji:'🪫', title:'The Burnout', rarity:'rare', rarityLabel:'◆ Rare', accentColor:'#60a5fa', theme:'theme-blue', condition:'Stress ≥ 80 · Avg trust < 45', sub:'The product shipped, technically. You remember very little after hour 4. Your out-of-office is already on. Your therapist has a cancellation tomorrow. You took it.' },
-    'promoted_to_pm': { emoji:'📋', title:'Promoted to PM', rarity:'rare', rarityLabel:'◆ Rare', accentColor:'#4ade80', theme:'theme-green', condition:'PM trust < 20 · Honest > political · Avg trust > 55', sub:'You did the PM\'s job, the design job, your own job, and a little bit of HR\'s job. "You\'re so good at the big picture stuff," the CEO said — your title is changing and your salary is not.' },
-    'design_handoff_hell': { emoji:'🖼️', title:'Design Handoff Hell', rarity:'uncommon', rarityLabel:'▲ Uncommon', accentColor:'#f472b6', theme:'theme-purple', condition:'Design trust < 30 · User trust < 45', sub:'The dev team implemented the wrong Figma frame. The shipped UI has a button in the wrong shade of gray. There is a Loom somewhere explaining everything. Nobody watched it.' },
+    'actually_good':      { emoji:'✨', title:'Actually Good',       rarity:'legendary', rarityLabel:'⭐ Legendary', accentColor:'#fbbf24', theme:'theme-gold',    condition:'Balance 40–60 · avg trust > 60 · stress < 55 · 3+ honest calls',    sub:'Users like it. Stakeholders are calm. The intern is being mentored. You shipped something honest and balanced and it worked. Nobody will believe this at your next interview.' },
+    'viral_disaster':     { emoji:'📰', title:'Viral Disaster',      rarity:'rare',      rarityLabel:'◆ Rare',       accentColor:'#f87171', theme:'theme-red',     condition:'User trust < 25 OR stress > 88',                                    sub:'TechCrunch: "The UX Dark Pattern That Fooled 50,000 HR Professionals." 40K likes. Your name twice. LinkedIn is a war zone.' },
+    'postmortem':         { emoji:'🔥', title:'Postmortem',          rarity:'uncommon',  rarityLabel:'▲ Uncommon',   accentColor:'#fb923c', theme:'theme-orange',  condition:'Dev trust < 35 · Stress ≥ 52',                                      sub:'It went live at 2 PM. It went down at 2:17 PM. The incident report names you in three sections. "Share learnings" at the all-hands means blame.' },
+    'quiet_quitting':     { emoji:'😶', title:'Quiet Quitting',      rarity:'uncommon',  rarityLabel:'▲ Uncommon',   accentColor:'#71717a', theme:'theme-default', condition:'Political > honest · Stress > 62',                                   sub:'You filed PTO at 2 PM. Nobody noticed until 4:30. The launch happened without you or design review. Your LinkedIn is open to work.' },
+    'ship_it':            { emoji:'🚀', title:'Ship It',             rarity:'common',    rarityLabel:'● Common',     accentColor:'#e8856a', theme:'theme-default', condition:'Default ending — you survived',                                      sub:'It\'s not pretty. The Figma file has 47 detached components. But it\'s live. At 2 AM. Which is technically today. You\'re calling that a win.' },
+    'the_consultancy':    { emoji:'🤝', title:'The Consultancy',     rarity:'epic',      rarityLabel:'◈ Epic',       accentColor:'#a78bfa', theme:'theme-purple',  condition:'Political ≥ 5 · CEO trust > 75 · Dev trust < 35',                   sub:'CEO loves you. Dev team has you on read. The design system you promised is a 6-slide deck. McKinsey is hiring. You\'re considering it.' },
+    'chaos_architect':    { emoji:'🌀', title:'Chaos Architect',     rarity:'epic',      rarityLabel:'◈ Epic',       accentColor:'#fb923c', theme:'theme-orange',  condition:'Chaotic ≥ 4 · Stress 65–89 · User trust > 38',                     sub:'No one understood your process. Three people quit mid-day. Somehow the users don\'t hate it. Someone wrote a Medium post about your "unorthodox leadership style."' },
+    'the_burnout':        { emoji:'🪫', title:'The Burnout',         rarity:'rare',      rarityLabel:'◆ Rare',       accentColor:'#60a5fa', theme:'theme-blue',    condition:'Stress ≥ 78 · Avg trust < 45',                                      sub:'The product shipped, technically. You remember very little after hour 4. Your out-of-office is already on. Your therapist had a cancellation tomorrow. You took it.' },
+    'promoted_to_pm':     { emoji:'📋', title:'Promoted to PM',      rarity:'rare',      rarityLabel:'◆ Rare',       accentColor:'#4ade80', theme:'theme-green',   condition:'PM trust < 20 · Honest > political · Avg trust > 55',               sub:'You did the PM\'s job, the design job, your own job. "You\'re so good at the big picture stuff" — your title changes, your salary doesn\'t.' },
+    'design_handoff_hell':{ emoji:'🖼️', title:'Design Handoff Hell', rarity:'uncommon',  rarityLabel:'▲ Uncommon',   accentColor:'#f472b6', theme:'theme-purple',  condition:'Design trust < 30 · User trust < 45',                               sub:'Dev implemented the wrong Figma frame. The shipped button is the wrong shade of gray. There is a Loom explaining everything. Nobody watched it.' },
   };
 
-  const ending = endings[type] || endings['ship_it'];
+  const ending  = endings[type] || endings['ship_it'];
   const avgTrust = Math.round(Object.values(state.trust).reduce((a, b) => a + b, 0) / 5);
-  const balance = computeBalance();
+  const balance  = computeBalance();
 
   const screen = document.getElementById('ending-screen');
   screen.className = 'show ' + (ending.theme || 'theme-default');
 
-  document.getElementById('ending-emoji').textContent = ending.emoji;
-  document.getElementById('ending-title').textContent = ending.title;
-  document.getElementById('ending-sub').textContent = ending.sub;
+  document.getElementById('ending-emoji').textContent     = ending.emoji;
+  document.getElementById('ending-title').textContent     = ending.title;
+  document.getElementById('ending-sub').textContent       = ending.sub;
   document.getElementById('ending-condition').textContent = ending.condition;
 
   const rarityEl = document.getElementById('ending-rarity');
   rarityEl.textContent = ending.rarityLabel;
-  rarityEl.className = 'ending-rarity rarity-' + ending.rarity;
+  rarityEl.className   = 'ending-rarity rarity-' + ending.rarity;
 
   document.getElementById('ending-accent-line').style.background = ending.accentColor;
-
   document.getElementById('ending-stats').innerHTML = `
     <div class="ending-stat"><div class="ending-stat-val">${balance}</div><div class="ending-stat-label">Balance Score</div></div>
     <div class="ending-stat"><div class="ending-stat-val">${state.stress}</div><div class="ending-stat-label">Final Stress</div></div>
@@ -1632,62 +1580,81 @@ function showEnding(type) {
     <div class="ending-stat"><div class="ending-stat-val">${state.honestChoices}</div><div class="ending-stat-label">Honest Calls</div></div>
     <div class="ending-stat"><div class="ending-stat-val">${state.twistCount}</div><div class="ending-stat-label">Twists Survived</div></div>
   `;
-  screen.classList.add('show');
 }
 
+// ─── FALLBACK SCENE ───────────────────────────────────────────
 function renderFallbackScene() {
-  renderScene({
-    scene: "The Slack notifications are piling up. Someone broke the staging environment. The CEO is asking for 'just a quick call.' Your coffee is cold.",
-    flavor: { type: 'slack', header: '#general', sender: 'CEO_Rajesh', time: 'just now', body: 'Can we jump on a quick Zoom? 5 mins. It\'s important.' },
-    hourLabel: `Hour ${state.currentHour} of 8`,
-    choices: [
-      { id:1, label: 'Accept the Zoom. Prepare your slides.', hint: 'trust +CEO', type: 'political', stateDeltas: { stress: 5, trust: { CEO: 10, Dev: -5 } } },
-      { id:2, label: 'Decline. Send a written update instead.', hint: 'stress -5', type: 'honest', stateDeltas: { stress: -5, trust: { CEO: -5, Design: 5 } } },
-      { id:3, label: 'Send the Loom instead of attending.', hint: 'balanced', type: 'honest', stateDeltas: { stress: -3, trust: { CEO: 2, Design: 4 } } },
-    ]
-  });
+  const fallbacks = [
+    {
+      scene: "The Slack notifications are piling up. Someone broke staging. The CEO is asking for 'just a quick call.' Your coffee is cold.",
+      flavor: { type:'slack', header:'#general', sender:'CEO_Rajesh', time:'just now', body:'Can we jump on a quick Zoom? 5 mins. It\'s important.' },
+      choices: [
+        { label:'Accept the Zoom. Prepare your slides.',     hint:'trust +CEO',  type:'political', stateDeltas:{ stress:5,  trust:{ CEO:10, PM:0, Dev:-5, Design:0, Users:0 } } },
+        { label:'Decline. Send a written update instead.',   hint:'stress -5',   type:'honest',    stateDeltas:{ stress:-5, trust:{ CEO:-5, PM:0, Dev:0, Design:5, Users:0 } } },
+        { label:'Send a Loom — async is always better.',     hint:'balanced',    type:'honest',    stateDeltas:{ stress:-3, trust:{ CEO:2,  PM:0, Dev:0, Design:4, Users:0 } } },
+      ]
+    },
+    {
+      scene: "The release notes are missing. Someone has to write them. Everyone is looking at you. You are the UX Lead. You are always looking at you.",
+      flavor: { type:'sticky', header:'TODO', time:'', body:'Write release notes. Make them sound intentional. Do not mention "bug fix" 14 times.' },
+      choices: [
+        { label:'Write honest, detailed release notes.',      hint:'users +trust', type:'honest',    stateDeltas:{ stress:8,  trust:{ CEO:0, PM:0, Dev:0, Design:5, Users:15 } } },
+        { label:'Copy last quarter\'s notes. Update dates.',  hint:'quick & easy', type:'political', stateDeltas:{ stress:-4, trust:{ CEO:0, PM:0, Dev:0, Design:-8, Users:-5 } } },
+        { label:'Ask the intern to write them.',              hint:'bold choice',  type:'chaotic',   stateDeltas:{ stress:-6, trust:{ CEO:0, PM:0, Dev:-5, Design:-10, Users:-8 } } },
+      ]
+    }
+  ];
+  const fb = fallbacks[state.sceneIndex % fallbacks.length];
+  renderScene({ ...fb, hourLabel: `Hour ${state.currentHour} of 8` });
 }
 
 // ─── START GAME ───────────────────────────────────────────────
 async function startGame() {
   document.getElementById('start-screen').style.display = 'none';
-  scenesUntilNextTwist = 3;
+  isProcessing = false;
+  scenesUntilNextTwist = 4;
   twistPending = false;
+  _twistResolve = null;
+  usedTwistIndices.clear();
 
-  const incitingIncidents = [
-    "Your PM just quit via Slack. The message was three words: 'Not my circus.' The launch is in 8 hours. You are now the circus.",
-    "The intern pushed directly to production at 5:47 AM. He thought it was staging. You found out because a user screenshot is trending.",
+  const incidents = [
+    "Your PM just quit via Slack. Three words: 'Not my circus.' The launch is in 8 hours. You are now the circus.",
+    "The intern pushed directly to production at 5:47 AM. He thought it was staging. You found out because a user screenshot is trending on LinkedIn.",
     "The CEO saw a competitor's tweet and forwarded it to the whole company with 'thoughts?' You are the thoughts. You have 8 hours.",
   ];
-  const incident = incitingIncidents[state.incitingVariant];
-
+  const incident = incidents[state.incitingVariant];
   const loading = document.getElementById('loading');
   loading.classList.add('active');
+  updateUI();
 
   try {
     const data = await callClaudeAPI(
-      `START NEW GAME. Inciting incident: "${incident}". Generate the opening scene. It's 6 AM. Arpit just woke up to this. This is Scene 1, Hour 1 of 8. Be sharp, funny, and specific to greytHR as an HR SaaS company. Remind the player subtly that balance — not extremes — is the path to the best ending.`
+      `NEW GAME START. Inciting incident: "${incident}". Generate Scene 1, Hour 1 of 8. It's 6:00 AM. Arpit just woke up to this. Be sharp and specific to greytHR as an HR SaaS company. Subtly hint that balanced decision-making leads to the best outcome.`
     );
     loading.classList.remove('active');
-    updateUI();
     renderScene(data);
   } catch (err) {
     loading.classList.remove('active');
+    console.error(err);
+    // Variant-specific fallback opening
     renderScene({
-      scene: "It's 6:03 AM. Your phone is already at 47 notifications. The PM's Slack status reads 'OOO - indefinitely.' The intern's commit message says 'fixed stuff.' The launch is in 8 hours. Stay balanced out there.",
-      flavor: { type: 'slack', header: '#launch-day', sender: 'intern_vikram', time: '5:47 AM', body: "hey pushed the new onboarding flow to prod! couldn't get staging to work lol. looks good on my machine 🚀" },
-      hourLabel: 'Hour 1 of 8',
+      scene: "It's 6:03 AM. Your phone has 47 notifications. The PM's status reads 'OOO - indefinitely.' The intern's last commit message is 'fixed stuff lol.' The launch is in 8 hours. Balance is everything.",
+      flavor: { type:'slack', header:'#launch-day', sender:'intern_vikram', time:'5:47 AM', body:"hey pushed the new onboarding flow to prod! staging wasn't working so 🤷. looks good on my machine 🚀" },
+      hourLabel:'Hour 1 of 8',
       choices: [
-        { id:1, label: 'Roll back the deploy immediately.', hint: 'stress +10', type: 'honest', stateDeltas: { stress: 10, trust: { Dev: 15, CEO: -5, Users: 10 } } },
-        { id:2, label: 'Monitor metrics before panicking.', hint: 'balanced', type: 'honest', stateDeltas: { stress: 5, trust: { CEO: 5, Dev: 5 } } },
-        { id:3, label: 'Call an all-hands. Right now. 6 AM.', hint: 'trust -all', type: 'chaotic', stateDeltas: { stress: 15, trust: { CEO: -10, Dev: -15, Design: -10 } } },
-        { id:4, label: 'Email Vikram\'s manager. Paper trail first.', hint: 'political', type: 'political', stateDeltas: { stress: 8, trust: { CEO: 5, Dev: -10, PM: -5 } } },
+        { label:'Roll back the deploy immediately.',           hint:'stress +10', type:'honest',    stateDeltas:{ stress:10, trust:{ CEO:-5, PM:0, Dev:15, Design:0, Users:10 } } },
+        { label:'Monitor metrics before panicking.',          hint:'balanced',   type:'honest',    stateDeltas:{ stress:5,  trust:{ CEO:5,  PM:0, Dev:5,  Design:0, Users:0  } } },
+        { label:'Call an all-hands. Right now. 6 AM.',        hint:'trust -all', type:'chaotic',   stateDeltas:{ stress:15, trust:{ CEO:-10,PM:0, Dev:-15,Design:-10,Users:0  } } },
+        { label:'Email Vikram\'s manager. Paper trail first.',hint:'political',  type:'political', stateDeltas:{ stress:8,  trust:{ CEO:5,  PM:-5,Dev:-10,Design:0, Users:0  } } },
       ]
     });
   }
 }
 
 function restartGame() {
+  // FIX: dismiss any pending twist before resetting
+  if (_twistResolve) { dismissTwist(); }
+
   state = {
     stress: 0,
     trust: { CEO: 70, PM: 30, Dev: 60, Design: 80, Users: 50 },
@@ -1702,19 +1669,23 @@ function restartGame() {
     gameOver: false,
     incitingVariant: Math.floor(Math.random() * 3),
   };
-  conversationHistory = [];
-  scenesUntilNextTwist = 3;
-  twistPending = false;
+  conversationHistory   = [];
+  scenesUntilNextTwist  = 4;
+  twistPending          = false;
+  isProcessing          = false;
+  usedTwistIndices.clear();
 
   document.getElementById('ending-screen').className = '';
-  document.getElementById('log-entries').innerHTML = '';
-  document.getElementById('scene-text').innerHTML = '';
-  document.getElementById('flavor-wrap').innerHTML = '';
-  document.getElementById('choices-wrap').innerHTML = '';
+  document.getElementById('log-entries').innerHTML   = '';
+  document.getElementById('scene-text').innerHTML    = '';
+  document.getElementById('flavor-wrap').innerHTML   = '';
+  document.getElementById('choices-wrap').innerHTML  = '';
+  document.getElementById('twist-overlay').classList.remove('active');
 
   updateUI();
   startGame();
 }
 </script>
+
 </body>
 </html>
